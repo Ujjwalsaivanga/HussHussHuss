@@ -29,12 +29,12 @@ func _ready() -> void:
 	sprite.texture = tex_cat
 	sprite.hframes = 5
 	sprite.frame = 0
-	sprite.pixel_size = 0.048 # 24px tall -> ~1.15m rich detailed pixel cat
+	sprite.pixel_size = 0.052 # 24px -> ~1.25m cute exact pixel cat
 	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	sprite.shaded = true
 	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
 	sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	sprite.position.y = 12.0 * sprite.pixel_size
+	sprite.position.y = 11.5 * sprite.pixel_size
 	squash_pivot.add_child(sprite)
 
 	shadow_disc = MeshInstance3D.new()
