@@ -5,16 +5,18 @@ const GRAVITY := 22.0
 const GIRL_SPEED := 6.6
 const GIRL_JUMP := 9.0
 const CAT_SPEED := 7.6
-const CAT_JUMP := 11.4
+const CAT_JUMP := 10.6
 const GIRL_HALF_W := 0.36
 const CAT_HALF_W := 0.28
-const CRATE_HALF_W := 0.62
+const ICE_HALF_W := 0.65
 
 var tex_crate: Texture2D = preload("res://assets/sprites/crate.png")
+var tex_gong: Texture2D = preload("res://assets/sprites/gong.png")
 var tex_door: Texture2D = preload("res://assets/sprites/exit_door.png")
 var tex_grass: Texture2D = preload("res://assets/sprites/grass_top.png")
 var tex_dirt: Texture2D = preload("res://assets/sprites/dirt_side.png")
 var tex_plank: Texture2D = preload("res://assets/sprites/plank.png")
+var tex_water: Texture2D = preload("res://assets/sprites/water_tile.png")
 var tex_stone_tile: Texture2D = preload("res://assets/sprites/stone_tile.png")
 
 var cam: Camera3D
@@ -54,41 +56,57 @@ var g_coyote := 0.0
 var g_jump_buf := 0.0
 
 # Cat state
-var cx := -5.6
+var cx := -5.4
 var cy := 0.0
 var cvx := 0.0
 var cvy := 0.0
 var c_ground := true
 var c_coyote := 0.0
 var c_jump_buf := 0.0
+var cat_loaf := false
 
-# Puzzle props & triggers
-var fake_exit_triggered := false
-var fake_door_sp: Sprite3D
-var updraft_rings: Array[MeshInstance3D] = []
-var crate_spawned := false
-var crate_mesh: MeshInstance3D
-var crate_x := -6.0
-var crate_y := 6.0
-var crate_vy := 0.0
-var grabbing_crate := false
+# Gong & Water->Fire & Ice->Obsidian state
+var gong_dir := 0 # 0 = level, -1 = lean RIGHT (-9 deg), +1 = lean LEFT (+9 deg)
+var gong_ring_t := 0.0
+var gong_ring_mesh: MeshInstance3D
+
+var gate_open := false
+var gate_mesh: MeshInstance3D
+var basin_water_mesh: MeshInstance3D
+var basin_level := 1.0
+var fire_flow_x := -8.5
+var fire_stream_mesh: MeshInstance3D
+var fire_pit_mesh: MeshInstance3D
+var fire_pit_h := 0.0
+var fire_revealed := false
+var fire_bounce_cd := 0.0
+
+var ice_mesh: MeshInstance3D
+var ice_x := -1.8
+var ice_y := 0.65
+var ice_vx := 0.0
+var ice_vy := 0.0
+var ice_in_chasm := false
+var grabbing_ice := false
 var grab_side := 1.0
 
-var plate_a_mesh: MeshInstance3D
-var plate_b_mesh: MeshInstance3D
-var plate_c_mesh: MeshInstance3D
-var plate_a_on := false
-var plate_b_on := false
-var bridge_locked := false
-var bridge_mesh: MeshInstance3D
-var bridge_mat: StandardMaterial3D
-var bridge_progress := 0.0
-var bridge_trolled := false
+var obsidian_bridge_mesh: MeshInstance3D
+var obsidian_ready := false
 
-var turbulence_triggered := false
-var turbulence_t := 0.0
-var no_cat_boop_cd := 0.0
-var dust_puffs: Array[Dictionary] = []
+# Cat Loaf Seesaw Ramp (+6.5..+10.5, pivot +8.5) -> Exit Plateau (+10.5..+14.8, y = 2.4)
+var ramp_pivot: Node3D
+var ramp_angle := 0.32 # tilted DOWN on right (+Z rot lifts left, lowers right)
+var ramp_locked := false
+var lock_switch_mesh: MeshInstance3D
+var cat_pad_mesh: MeshInstance3D
+
+# Shy Exit Door on Exit Plateau (+10.5..+14.8, y = 2.4)
+var door_sp: Sprite3D
+var door_x := 12.6
+var door_charmed := false
+var door_scared_cd := 0.0
+
+var fx_particles: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -101,13 +119,25 @@ func _ready() -> void:
 	_reset_level()
 
 	if "--test-boot" in OS.get_cmdline_user_args():
-		for i in range(12):
+		for i in range(15):
 			_process(0.016)
 		active_idx = 1
-		for i in range(12):
+		cat.set_loaf(true)
+		for i in range(15):
 			_process(0.016)
-		print("TRIAL4_COMPANION_OK")
+		print("TRIAL4_ALCHEMY_LOAF_OK")
 		get_tree().quit()
+
+
+func _mat(col: Color, rough: float = 0.88, emissive: bool = false) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.roughness = rough
+	if emissive:
+		m.emission_enabled = true
+		m.emission = col
+		m.emission_energy_multiplier = 1.6
+	return m
 
 
 func _pixel_mat(tex: Texture2D, uv_scale: Vector3 = Vector3.ONE, albedo: Color = Color.WHITE, transparent: bool = false) -> StandardMaterial3D:
@@ -153,6 +183,8 @@ func _setup_env_and_lights() -> void:
 	env.fog_enabled = true
 	env.fog_light_color = Color("#0d1324")
 	env.fog_density = 0.009
+	env.glow_enabled = true
+	env.glow_intensity = 0.45
 
 	var we := WorldEnvironment.new()
 	we.environment = env
@@ -179,7 +211,7 @@ func _build_cosmos_and_base() -> void:
 	box.material = smat
 	mm.mesh = box
 	for i in range(170):
-		var x: float = fmod(i * 7.31, 46.0) - 23.0
+		var x: float = fmod(i * 7.31, 48.0) - 24.0
 		var y: float = fmod(i * 4.17, 22.0) - 8.0
 		var z: float = -9.0 - float(i % 10)
 		mm.set_instance_transform(i, Transform3D(Basis(), Vector3(x, y, z)))
@@ -234,7 +266,7 @@ func _add_slab(x0: float, x1: float, y_top: float, height: float, grass_tufts: b
 		blade.material = _grass_sway_mat()
 		gmm.mesh = blade
 		var rng := RandomNumberGenerator.new()
-		rng.seed = int(absf(cx_s) * 97.0) + 17
+		rng.seed = int(absf(cx_s) * 97.0) + 23
 		for i in range(blade_count):
 			var bx: float = rng.randf_range(x0 + 0.2, x1 - 0.2)
 			var bz: float = rng.randf_range(-SLAB_DEPTH * 0.44, -SLAB_DEPTH * 0.1)
@@ -247,91 +279,140 @@ func _add_slab(x0: float, x1: float, y_top: float, height: float, grass_tufts: b
 
 
 func _build_world_geometry() -> void:
-	# Left main plateau (-10.0..+2.0, y = 0)
-	_add_slab(-10.0, 2.0, 0.0, 1.05, true)
-	# High Sky Shelf (-6.2..-1.6, y = 3.2) -> Cat uses updraft to reach Plate A!
-	_add_slab(-6.2, -1.6, 3.2, 0.55, true)
-	# Far Exit Plateau (+7.6..+12.6, y = 0)
-	_add_slab(7.6, 12.6, 0.0, 1.05, true)
+	# Left Deck (-11.5..+1.5, y = 0)
+	_add_slab(-11.5, 1.5, 0.0, 1.1, true)
+	# Chasm pit bottom (+1.5..+6.5, y = -2.2)
+	_add_slab(1.5, 6.5, -2.2, 0.85, false)
+	# Mid landing pad after chasm (+6.5..+7.6, y = 0)
+	_add_slab(6.5, 7.6, 0.0, 1.1, false)
+	# High Exit Plateau (+10.5..+14.8, y = 2.4)
+	_add_slab(10.5, 14.8, 2.4, 3.5, true)
 
-	# Plate A (on Sky Shelf at x = -3.8, y = 3.2)
-	plate_a_mesh = _make_plate(Vector3(-3.8, 3.26, 0.0), Color("#ffaa3b"))
-	# Plate B (lower deck at x = -4.2, y = 0.0 -> holds Heavy Crate)
-	plate_b_mesh = _make_plate(Vector3(-4.2, 0.06, 0.0), Color("#42e3ff"))
-	# Plate C (far plateau lock switch at x = +8.6, y = 0.0)
-	plate_c_mesh = _make_plate(Vector3(8.6, 0.06, 0.0), Color("#6aff7a"))
+	# Left Water Basin back wall & water & gate
+	var bwall := MeshInstance3D.new()
+	var bwbox := BoxMesh.new()
+	bwbox.size = Vector3(0.45, 2.1, SLAB_DEPTH)
+	bwall.mesh = bwbox
+	bwall.material_override = _pixel_mat(tex_stone_tile, Vector3(1, 2, 1))
+	bwall.position = Vector3(-11.3, 1.05, 0.0)
+	stage_root.add_child(bwall)
 
-	# Retractable Chasm Bridge (+2.0..+7.6, width 5.6)
-	bridge_mesh = MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(5.6, 0.24, 2.2)
-	bridge_mesh.mesh = bm
-	bridge_mat = _pixel_mat(tex_plank, Vector3(4, 1, 1), Color("#ff7070"))
-	bridge_mesh.material_override = bridge_mat
-	bridge_mesh.position = Vector3(4.8, -0.1, 0.0)
-	bridge_mesh.scale.x = 0.01
-	bridge_mesh.visible = false
-	stage_root.add_child(bridge_mesh)
+	basin_water_mesh = MeshInstance3D.new()
+	var bwm := BoxMesh.new()
+	bwm.size = Vector3(2.6, 1.75, SLAB_DEPTH - 0.35)
+	basin_water_mesh.mesh = bwm
+	basin_water_mesh.material_override = _pixel_mat(tex_water, Vector3(2, 1.5, 1), Color.WHITE, true)
+	basin_water_mesh.position = Vector3(-9.8, 0.875, 0.0)
+	stage_root.add_child(basin_water_mesh)
 
-	# Fake Exit Door at x = -0.5, y = 0.0 (Rage-bait trap!)
-	fake_door_sp = Sprite3D.new()
-	fake_door_sp.texture = tex_door
-	fake_door_sp.pixel_size = 0.065
-	fake_door_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	fake_door_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
-	fake_door_sp.position = Vector3(-0.5, 18.0 * fake_door_sp.pixel_size, -0.3)
-	stage_root.add_child(fake_door_sp)
+	gate_mesh = MeshInstance3D.new()
+	var gm := BoxMesh.new()
+	gm.size = Vector3(0.32, 1.9, SLAB_DEPTH - 0.25)
+	gate_mesh.mesh = gm
+	gate_mesh.material_override = _pixel_mat(tex_plank, Vector3(1, 2, 1))
+	gate_mesh.position = Vector3(-8.4, 0.95, 0.0)
+	stage_root.add_child(gate_mesh)
 
-	# Shimmering Anti-Gravity Updraft Rings (x = -0.5)
-	var ring_mat := StandardMaterial3D.new()
-	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ring_mat.albedo_color = Color("#58f0ff", 0.65)
-	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	for i in range(4):
-		var rm := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = 0.85
-		tm.outer_radius = 0.96
-		rm.mesh = tm
-		rm.material_override = ring_mat
-		rm.position = Vector3(-0.5, 0.4 + i * 0.9, 0.0)
-		rm.visible = false
-		stage_root.add_child(rm)
-		updraft_rings.append(rm)
+	# Toggle Gong at x = -5.8
+	var gong_sp := Sprite3D.new()
+	gong_sp.texture = tex_gong
+	gong_sp.pixel_size = 0.062
+	gong_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	gong_sp.shaded = true
+	gong_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	gong_sp.position = Vector3(-5.8, 16.0 * gong_sp.pixel_size, -0.5)
+	stage_root.add_child(gong_sp)
 
-	# Real Exit Door on far plateau at x = +11.2, y = 0.0
-	var real_door := Sprite3D.new()
-	real_door.texture = tex_door
-	real_door.pixel_size = 0.068
-	real_door.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	real_door.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
-	real_door.position = Vector3(11.2, 18.0 * real_door.pixel_size, -0.3)
-	stage_root.add_child(real_door)
+	gong_ring_mesh = MeshInstance3D.new()
+	var gtm := TorusMesh.new()
+	gtm.inner_radius = 0.8
+	gtm.outer_radius = 0.95
+	gong_ring_mesh.mesh = gtm
+	gong_ring_mesh.material_override = _mat(Color("#ffe082"), 0.3, true)
+	gong_ring_mesh.rotation.x = PI * 0.5
+	gong_ring_mesh.position = Vector3(-5.8, 1.0, -0.5)
+	gong_ring_mesh.visible = false
+	stage_root.add_child(gong_ring_mesh)
 
-	# Heavy Crate (drops onto x = -6.0 when Cat presses Plate A)
-	crate_mesh = MeshInstance3D.new()
-	var cm := BoxMesh.new()
-	cm.size = Vector3(1.24, 1.24, 1.24)
-	crate_mesh.mesh = cm
-	crate_mesh.material_override = _pixel_mat(tex_crate)
-	crate_mesh.visible = false
-	stage_root.add_child(crate_mesh)
+	# Fire River & Fire Chasm (when water pours out, it ignites into FIRE!)
+	var fire_mat := _mat(Color("#ff5b1f"), 0.3, true)
+	fire_stream_mesh = MeshInstance3D.new()
+	fire_stream_mesh.mesh = BoxMesh.new()
+	fire_stream_mesh.material_override = fire_mat
+	fire_stream_mesh.visible = false
+	stage_root.add_child(fire_stream_mesh)
 
+	fire_pit_mesh = MeshInstance3D.new()
+	var fpm := BoxMesh.new()
+	fpm.size = Vector3(4.96, 1.0, SLAB_DEPTH - 0.15)
+	fire_pit_mesh.mesh = fpm
+	fire_pit_mesh.material_override = fire_mat
+	fire_pit_mesh.visible = false
+	stage_root.add_child(fire_pit_mesh)
 
-func _make_plate(pos: Vector3, col: Color) -> MeshInstance3D:
-	var pm := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(1.5, 0.14, 1.8)
-	pm.mesh = bm
-	var m := StandardMaterial3D.new()
-	m.albedo_color = col
-	m.emission_enabled = true
-	m.emission = col
-	m.emission_energy_multiplier = 0.45
-	pm.material_override = m
-	pm.position = pos
-	stage_root.add_child(pm)
-	return pm
+	# Giant Ice Block (slides with real static/kinetic friction into Fire Chasm -> Obsidian Bridge!)
+	ice_mesh = MeshInstance3D.new()
+	var icem := BoxMesh.new()
+	icem.size = Vector3(1.3, 1.3, 1.45)
+	ice_mesh.mesh = icem
+	var ice_mat := StandardMaterial3D.new()
+	ice_mat.albedo_color = Color("#8ee8ff", 0.9)
+	ice_mat.roughness = 0.12
+	ice_mat.metallic = 0.1
+	ice_mat.emission_enabled = true
+	ice_mat.emission = Color("#3ec4ff")
+	ice_mat.emission_energy_multiplier = 0.45
+	ice_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ice_mesh.material_override = ice_mat
+	stage_root.add_child(ice_mesh)
+
+	# Obsidian Bridge (appears when Ice + Fire collide in chasm!)
+	obsidian_bridge_mesh = MeshInstance3D.new()
+	var obm := BoxMesh.new()
+	obm.size = Vector3(5.05, 0.45, SLAB_DEPTH - 0.1)
+	obsidian_bridge_mesh.mesh = obm
+	obsidian_bridge_mesh.material_override = _mat(Color("#2a1e38"), 0.35, false)
+	obsidian_bridge_mesh.position = Vector3(4.0, -0.22, 0.0)
+	obsidian_bridge_mesh.visible = false
+	stage_root.add_child(obsidian_bridge_mesh)
+
+	# Cat Loaf Seesaw Ramp (+6.5..+10.5, pivoted at +8.5, y = 1.2)
+	ramp_pivot = Node3D.new()
+	ramp_pivot.position = Vector3(8.5, 1.15, 0.0)
+	stage_root.add_child(ramp_pivot)
+
+	var ramp_plank := MeshInstance3D.new()
+	var rpm := BoxMesh.new()
+	rpm.size = Vector3(4.2, 0.24, 2.4)
+	ramp_plank.mesh = rpm
+	ramp_plank.material_override = _pixel_mat(tex_plank, Vector3(3, 1, 1))
+	ramp_pivot.add_child(ramp_plank)
+
+	cat_pad_mesh = MeshInstance3D.new()
+	var cpm := BoxMesh.new()
+	cpm.size = Vector3(1.1, 0.12, 1.6)
+	cat_pad_mesh.mesh = cpm
+	cat_pad_mesh.material_override = _mat(Color("#ffaa3b"), 0.5, true)
+	cat_pad_mesh.position = Vector3(-1.4, 0.16, 0.0)
+	ramp_pivot.add_child(cat_pad_mesh)
+
+	# Ramp Lock Switch on Exit Plateau (x = +11.0, y = 2.4)
+	lock_switch_mesh = MeshInstance3D.new()
+	var lsm := BoxMesh.new()
+	lsm.size = Vector3(1.1, 0.14, 1.6)
+	lock_switch_mesh.mesh = lsm
+	lock_switch_mesh.material_override = _mat(Color("#6eff89"), 0.4, true)
+	lock_switch_mesh.position = Vector3(11.0, 2.46, 0.0)
+	stage_root.add_child(lock_switch_mesh)
+
+	# Shy Exit Door on Exit Plateau (starts at x = 12.6, y = 2.4)
+	door_sp = Sprite3D.new()
+	door_sp.texture = tex_door
+	door_sp.pixel_size = 0.065
+	door_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	door_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	door_sp.position = Vector3(door_x, 2.4 + 18.0 * door_sp.pixel_size, -0.3)
+	stage_root.add_child(door_sp)
 
 
 func _build_actors() -> void:
@@ -361,21 +442,21 @@ func _build_hud() -> void:
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
 
-	lbl_title = _make_label(Vector2(20, 14), Vector2(440, 32), 20, Color("#fbf3e4"), canvas)
-	lbl_title.text = "Flat Earth Co-op: Girl & Cat"
+	lbl_title = _make_label(Vector2(20, 14), Vector2(540, 32), 20, Color("#fbf3e4"), canvas)
+	lbl_title.text = "Flat Earth Lies To You (Girl & Cat)"
 
 	lbl_trolls = _make_label(Vector2(980, 14), Vector2(280, 28), 16, Color("#ff9e9e"), canvas)
 	lbl_trolls.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
-	lbl_active = _make_label(Vector2(300, 44), Vector2(680, 28), 16, Color("#5ce6ff"), canvas)
+	lbl_active = _make_label(Vector2(280, 44), Vector2(720, 28), 16, Color("#5ce6ff"), canvas)
 	lbl_active.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	lbl_status = _make_label(Vector2(180, 88), Vector2(920, 72), 22, Color.WHITE, canvas)
+	lbl_status = _make_label(Vector2(160, 88), Vector2(960, 72), 22, Color.WHITE, canvas)
 	lbl_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	lbl_hint = _make_label(Vector2(60, 676), Vector2(1160, 28), 15, Color("#e8effa"), canvas)
+	lbl_hint = _make_label(Vector2(40, 676), Vector2(1200, 28), 15, Color("#e8effa"), canvas)
 	lbl_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl_hint.text = "Tab / Q: Switch Girl ↔ Cat   •   Move: A/D   •   Jump: Space   •   Grab Box: Hold E/Click   •   Cam: C   •   Reset: R"
+	lbl_hint.text = "Tab/Q: Switch Girl ↔ Cat   •   Move: A/D   •   Jump: Space/W   •   Action (Gong/Gate/Loaf/Purr): E or Click   •   Cam: C   •   Reset: R"
 
 
 func _make_label(pos: Vector2, sz: Vector2, fsize: int, col: Color, parent: Node) -> Label:
@@ -396,30 +477,51 @@ func _reset_level() -> void:
 	trolls = 0
 	world_angle = 0.0
 	target_angle = 0.0
+	gong_dir = 0
+	gong_ring_t = 0.0
+	gong_ring_mesh.visible = false
 	active_idx = 0
-	gx = -7.2; gy = 0.0; gvx = 0.0; gvy = 0.0; g_ground = true
-	cx = -5.6; cy = 0.0; cvx = 0.0; cvy = 0.0; c_ground = true
-	fake_exit_triggered = false
-	fake_door_sp.visible = true
-	for r: MeshInstance3D in updraft_rings:
-		r.visible = false
-	crate_spawned = false
-	crate_mesh.visible = false
-	crate_x = -6.0; crate_y = 6.0; crate_vy = 0.0
-	grabbing_crate = false
-	plate_a_on = false
-	plate_b_on = false
-	bridge_locked = false
-	bridge_progress = 0.0
-	bridge_trolled = false
-	bridge_mesh.visible = false
-	turbulence_triggered = false
-	turbulence_t = 0.0
+
+	gx = -7.0; gy = 0.0; gvx = 0.0; gvy = 0.0; g_ground = true
+	cx = -4.2; cy = 0.0; cvx = 0.0; cvy = 0.0; c_ground = true
+	cat_loaf = false
+	cat.set_loaf(false)
+
+	gate_open = false
+	gate_mesh.visible = true
+	basin_level = 1.0
+	basin_water_mesh.visible = true
+	basin_water_mesh.scale.y = 1.0
+	basin_water_mesh.position.y = 0.875
+	fire_flow_x = -8.5
+	fire_stream_mesh.visible = false
+	fire_pit_mesh.visible = false
+	fire_pit_h = 0.0
+	fire_revealed = false
+
+	ice_x = -1.8; ice_y = 0.65; ice_vx = 0.0; ice_vy = 0.0
+	ice_in_chasm = false
+	grabbing_ice = false
+	ice_mesh.visible = true
+	ice_mesh.position = Vector3(ice_x, ice_y, 0.0)
+
+	obsidian_ready = false
+	obsidian_bridge_mesh.visible = false
+
+	ramp_angle = 0.34
+	ramp_pivot.rotation.z = ramp_angle
+	ramp_locked = false
+	lock_switch_mesh.position.y = 2.46
+
+	door_x = 12.6
+	door_charmed = false
+	door_sp.position = Vector3(door_x, 2.4 + 18.0 * door_sp.pixel_size, -0.3)
+
 	lbl_status.text = ""
 	status_t = 0.0
 	_update_active_ui()
 	cam_look = Vector3(gx, 0.8, -0.4)
-	cam.position = Vector3(gx, 4.1, 8.2)
+	cam.position = Vector3(gx, 4.4, 8.8)
 	cam.look_at(cam_look, Vector3.UP)
 
 
@@ -427,15 +529,16 @@ func _update_active_ui() -> void:
 	girl.set_active(active_idx == 0)
 	cat.set_active(active_idx == 1)
 	if active_idx == 0:
-		lbl_active.text = "ACTIVE: GIRL (Mirrored A/D!)"
+		lbl_active.text = "ACTIVE: GIRL (Mirrored A/D  •  2kg)"
 		lbl_active.add_theme_color_override("font_color", Color("#5ce6ff"))
 	else:
-		lbl_active.text = "ACTIVE: CAT (Normal A/D • Super Jump!)"
+		var w_str := "5.0kg LOAF" if cat_loaf else "0.5kg"
+		lbl_active.text = "ACTIVE: CAT (Normal A/D  •  %s  •  E: Loaf/Purr)" % w_str
 		lbl_active.add_theme_color_override("font_color", Color("#ffbe5c"))
-	lbl_trolls.text = "Trolls Survived: %d" % trolls
+	lbl_trolls.text = "Flat-Earth Surprises: %d" % trolls
 
 
-func _show_status(msg: String, dur: float = 2.2) -> void:
+func _show_status(msg: String, dur: float = 2.4) -> void:
 	lbl_status.text = msg
 	status_t = dur
 
@@ -455,30 +558,90 @@ func _unhandled_input(event: InputEvent) -> void:
 				if active_idx == 0:
 					g_jump_buf = 0.13
 				else:
+					if cat_loaf:
+						cat_loaf = false
+						cat.set_loaf(false)
+						_update_active_ui()
 					c_jump_buf = 0.13
 			KEY_C:
 				cam_wide = not cam_wide
 			KEY_R:
 				_reset_level()
 			KEY_E:
-				if active_idx == 1:
-					cat.say("Mrow~!", 1.0)
-					cat.trigger_happy()
+				_trigger_action()
+
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_trigger_action()
 
 
-func _spawn_dust(pos_x: float, pos_y: float) -> void:
-	var m := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.09
-	sm.height = 0.18
-	m.mesh = sm
-	var dmat := StandardMaterial3D.new()
-	dmat.albedo_color = Color("#cbd4e0")
-	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.material_override = dmat
-	m.position = Vector3(pos_x, pos_y + 0.08, 0.35)
-	world_pivot.add_child(m)
-	dust_puffs.append({"node": m, "mat": dmat, "life": 0.3})
+func _trigger_action() -> void:
+	if won:
+		return
+
+	if active_idx == 1:
+		# Cat action: charm shy door OR toggle 5kg LOAF MODE!
+		if absf(cx - door_x) < 2.2 and cy > 2.0 and not door_charmed:
+			door_charmed = true
+			cat.trigger_happy()
+			cat.say("Purr~ ♥", 2.0)
+			_spawn_fx(Vector3(door_x, 3.6, 0.3), Color("#ff7ab8"), 18)
+			_show_status("Door fell in love with the Kitty! ♥", 2.2)
+		elif absf(cx - (-5.8)) < 1.6 and cy < 1.2:
+			_ring_gong()
+		else:
+			cat_loaf = not cat_loaf
+			cat.set_loaf(cat_loaf)
+			_update_active_ui()
+			if cat_loaf:
+				shake_t = 0.1
+				_spawn_fx(Vector3(cx, cy + 0.1, 0.3), Color("#ffcf87"), 8)
+		return
+
+	# Girl action: break water gate OR ring toggle gong!
+	if not gate_open and absf(gx - (-8.4)) < 1.8 and gy < 1.5:
+		gate_open = true
+		gate_mesh.visible = false
+		shake_t = 0.2
+		_spawn_fx(Vector3(-8.4, 0.9, 0.2), Color("#ff7029"), 18)
+		girl.trigger_surprised()
+		if gong_dir != -1:
+			_show_status("Gate open! Tilt world RIGHT via Gong to pour!", 2.4)
+	elif absf(gx - (-5.8)) < 1.7 and gy < 1.2:
+		_ring_gong()
+
+
+func _ring_gong() -> void:
+	gong_dir = -1 if gong_dir != -1 else 1
+	target_angle = deg_to_rad(-9.0 if gong_dir == -1 else 9.0)
+	gong_ring_t = 1.0
+	shake_t = 0.22
+	var dir_txt := "RIGHT" if gong_dir == -1 else "LEFT"
+	_show_status("Gong! Flat earth tilts %s!" % dir_txt, 1.8)
+
+
+func _spawn_fx(pos: Vector3, col: Color, count: int) -> void:
+	for _i in range(count):
+		var m := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.1
+		sm.height = 0.2
+		m.mesh = sm
+		var pmat := StandardMaterial3D.new()
+		pmat.albedo_color = col
+		pmat.emission_enabled = true
+		pmat.emission = col
+		pmat.emission_energy_multiplier = 1.2
+		pmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.material_override = pmat
+		m.position = pos
+		world_pivot.add_child(m)
+		fx_particles.append({
+			"node": m,
+			"mat": pmat,
+			"vx": randf_range(-3.0, 3.0),
+			"vy": randf_range(1.5, 5.2),
+			"life": randf_range(0.3, 0.65),
+		})
 
 
 func _process(delta: float) -> void:
@@ -489,8 +652,10 @@ func _process(delta: float) -> void:
 		status_t -= dt
 		if status_t <= 0.0 and not won:
 			lbl_status.text = ""
-	if no_cat_boop_cd > 0.0:
-		no_cat_boop_cd -= dt
+	if fire_bounce_cd > 0.0:
+		fire_bounce_cd -= dt
+	if door_scared_cd > 0.0:
+		door_scared_cd -= dt
 
 	if shake_t > 0.0:
 		shake_t -= dt
@@ -500,14 +665,23 @@ func _process(delta: float) -> void:
 		cam.h_offset = 0.0
 		cam.v_offset = 0.0
 
+	if gong_ring_t > 0.0:
+		gong_ring_t = maxf(gong_ring_t - dt * 1.5, 0.0)
+		gong_ring_mesh.visible = gong_ring_t > 0.0
+		var sc: float = 0.5 + (1.0 - gong_ring_t) * 2.5
+		gong_ring_mesh.scale = Vector3(sc, 1.0, sc)
+
+	world_angle = lerpf(world_angle, target_angle, 1.0 - exp(-4.5 * dt))
+	world_pivot.rotation.z = world_angle
+
 	if not won:
+		_step_water_to_fire(dt)
+		_step_ice_physics(dt)
 		_step_girl(dt)
 		_step_cat(dt)
-		_step_crate(dt)
-		_step_puzzles_and_trolls(dt)
+		_step_ramp_and_door(dt)
 
-	_update_dust(dt)
-	world_pivot.rotation.z = world_angle
+	_update_fx(dt)
 	girl.position = Vector3(gx, gy, 0.35)
 	cat.position = Vector3(cx, cy, 0.55)
 
@@ -516,59 +690,184 @@ func _process(delta: float) -> void:
 	_update_camera(dt)
 
 
+func _step_water_to_fire(dt: float) -> void:
+	if not gate_open or obsidian_ready:
+		return
+
+	# Only pours RIGHT when world leans RIGHT (world_angle < -0.04)
+	if world_angle < -0.04 and basin_level > 0.01:
+		basin_level = maxf(basin_level - dt * 0.45, 0.0)
+		basin_water_mesh.scale.y = maxf(basin_level, 0.01)
+		basin_water_mesh.position.y = 0.875 * basin_level
+		basin_water_mesh.visible = basin_level > 0.02
+
+		if not fire_revealed:
+			fire_revealed = true
+			trolls += 1
+			_update_active_ui()
+			girl.trigger_surprised()
+			girl.say("FIRE WATER?!", 1.8)
+			_show_status("WAIT... WATER TURNS TO FIRE ON FLAT EARTH?!", 2.8)
+
+		fire_flow_x = minf(fire_flow_x + 12.5 * dt, 1.6)
+		var sw: float = fire_flow_x - (-8.5)
+		if sw > 0.1:
+			fire_stream_mesh.visible = true
+			fire_stream_mesh.scale = Vector3(sw, 0.28, SLAB_DEPTH - 0.6)
+			fire_stream_mesh.position = Vector3(-8.5 + sw * 0.5, 0.14, 0.0)
+
+		if fire_flow_x >= 1.5:
+			fire_pit_h = minf(fire_pit_h + 2.2 * dt, 2.05)
+			fire_pit_mesh.visible = true
+			fire_pit_mesh.scale.y = fire_pit_h
+			fire_pit_mesh.position = Vector3(4.0, -2.2 + fire_pit_h * 0.5, 0.0)
+	else:
+		fire_stream_mesh.visible = false
+
+	# Hot fire bounce if Girl or Cat steps on the Fire Stream!
+	if fire_stream_mesh.visible and fire_bounce_cd <= 0.0:
+		if gx >= -8.5 and gx <= fire_flow_x and gy < 0.35:
+			fire_bounce_cd = 0.5
+			gvy = 7.8
+			g_ground = false
+			girl.trigger_surprised()
+			girl.say("HOT HOT!!", 1.2)
+		if cx >= -8.5 and cx <= fire_flow_x and cy < 0.35:
+			fire_bounce_cd = 0.5
+			cvy = 8.4
+			c_ground = false
+			cat.say("HISS!!", 1.2)
+
+	if fire_pit_h > 0.35 and fire_bounce_cd <= 0.0:
+		if gx > 1.5 and gx < 6.5 and gy <= -2.2 + fire_pit_h + 0.2:
+			fire_bounce_cd = 0.55
+			gvy = 10.2
+			gvx = -3.5
+			g_ground = false
+			girl.trigger_surprised()
+			girl.say("MY SNEAKERS!!", 1.4)
+		if cx > 1.5 and cx < 6.5 and cy <= -2.2 + fire_pit_h + 0.2:
+			fire_bounce_cd = 0.55
+			cvy = 10.8
+			cvx = -3.5
+			c_ground = false
+			cat.say("MEOWCH!!", 1.4)
+
+
+func _step_ice_physics(dt: float) -> void:
+	if obsidian_ready:
+		return
+
+	if not ice_in_chasm:
+		# REAL static + kinetic friction slope physics on tilting flat-earth slab!
+		var slope_sin := -sin(world_angle) # positive when world leans RIGHT (-angle)
+		var mu_static := 0.085 # resists tiny tilts < ~4.9 deg
+		var mu_kinetic := 0.032
+		if not grabbing_ice:
+			if absf(ice_vx) > 0.05 or absf(slope_sin) > mu_static:
+				var acc := slope_sin * GRAVITY * 1.45
+				var fric_dir := signf(ice_vx) if absf(ice_vx) > 0.05 else signf(slope_sin)
+				acc -= fric_dir * mu_kinetic * GRAVITY * cos(world_angle)
+				ice_vx += acc * dt
+				ice_vx *= exp(-0.85 * dt)
+				if absf(slope_sin) <= mu_static and absf(ice_vx) < 0.12:
+					ice_vx = 0.0
+			ice_x += ice_vx * dt
+
+		if ice_x < -8.0:
+			ice_x = -8.0
+			ice_vx = 0.0
+		if ice_x > 1.35:
+			ice_in_chasm = true
+			grabbing_ice = false
+		elif randf() < 0.35 and absf(ice_vx) > 1.2:
+			_spawn_fx(Vector3(ice_x, 0.1, 0.4), Color("#baf2ff"), 1)
+	else:
+		# Fall down into chasm
+		ice_vy -= GRAVITY * dt
+		ice_y += ice_vy * dt
+		ice_x = clampf(ice_x + ice_vx * 0.4 * dt, 2.2, 5.8)
+		if ice_y <= -1.55:
+			ice_y = -1.55
+			ice_vy = 0.0
+			ice_vx = 0.0
+
+	ice_mesh.position = Vector3(ice_x, ice_y, 0.0)
+
+	# ICE + FIRE = SOLID OBSIDIAN BRIDGE!
+	if ice_in_chasm and fire_pit_h > 0.35 and not obsidian_ready:
+		obsidian_ready = true
+		ice_mesh.visible = false
+		fire_pit_mesh.visible = false
+		fire_stream_mesh.visible = false
+		obsidian_bridge_mesh.visible = true
+		target_angle = 0.0
+		gong_dir = 0
+		shake_t = 0.25
+		_spawn_fx(Vector3(4.0, 0.2, 0.3), Color("#e6f7ff"), 24)
+		_spawn_fx(Vector3(4.0, 0.2, -0.3), Color("#b47aff"), 16)
+		girl.trigger_happy()
+		girl.say("OBSIDIAN!!", 1.8)
+		_show_status("ICE + FIRE = SOLID OBSIDIAN BRIDGE!", 2.8)
+
+
 func _step_girl(dt: float) -> void:
 	var r := 1.0 if (Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) else 0.0
 	var l := 1.0 if (Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)) else 0.0
-	# Girl has MIRRORED left-right controls!
-	var mv := (r - l) * -1.0 if active_idx == 0 else 0.0
+	var mv := (r - l) * -1.0 if active_idx == 0 else 0.0 # Girl MIRRORED A/D!
 
 	var hold_grab := (active_idx == 0) and (Input.is_key_pressed(KEY_E) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT))
-	var sep := CRATE_HALF_W + GIRL_HALF_W
-	if crate_spawned and crate_y <= 0.7 and g_ground and gy < 0.35 and hold_grab and absf(gx - crate_x) <= sep + 0.38:
-		if not grabbing_crate:
-			grabbing_crate = true
-			grab_side = 1.0 if gx >= crate_x else -1.0
+	var sep := ICE_HALF_W + GIRL_HALF_W
+	if not ice_in_chasm and g_ground and gy < 0.35 and hold_grab and absf(gx - ice_x) <= sep + 0.4:
+		if not grabbing_ice:
+			grabbing_ice = true
+			grab_side = 1.0 if gx >= ice_x else -1.0
 	else:
-		grabbing_crate = false
+		grabbing_ice = false
 
-	var spd := 3.6 if grabbing_crate else GIRL_SPEED
-	gvx = mv * spd - sin(world_angle) * 5.0
+	var spd := 3.8 if grabbing_ice else GIRL_SPEED
+	# Realistic slope pull on steep tilt
+	var slope_pull := (-sin(world_angle) * 6.5) if absf(world_angle) > 0.08 else 0.0
+	gvx = mv * spd + slope_pull
 
 	g_coyote = 0.11 if g_ground else maxf(g_coyote - dt, 0.0)
 	g_jump_buf = maxf(g_jump_buf - dt, 0.0)
-	if g_jump_buf > 0.0 and g_coyote > 0.0 and not grabbing_crate:
+	if g_jump_buf > 0.0 and g_coyote > 0.0 and not grabbing_ice:
 		gvy = GIRL_JUMP
 		g_ground = false
 		g_coyote = 0.0
 		g_jump_buf = 0.0
 		girl.trigger_jump_stretch()
-		_spawn_dust(gx, gy)
+		_spawn_fx(Vector3(gx, gy + 0.1, 0.3), Color("#d0dce6"), 4)
 
-	var in_updraft := fake_exit_triggered and gx >= -1.6 and gx <= 0.6 and gy < 4.2
-	gvy -= (-14.0 if in_updraft else GRAVITY) * dt
-	gvy = clampf(gvy, -20.0, 8.5)
-
+	gvy -= GRAVITY * dt
 	var nx := gx + gvx * dt
 	var ny := gy + gvy * dt
 
-	if grabbing_crate:
-		crate_x = clampf(nx - grab_side * sep, -9.2, 1.2)
-		nx = crate_x + grab_side * sep
-	elif crate_spawned and crate_y <= 0.7 and gy < 1.1:
-		if absf(nx - crate_x) < sep:
-			if gx >= crate_x:
-				crate_x = clampf(nx - sep, -9.2, 1.2)
-				nx = crate_x + sep
-			else:
-				crate_x = clampf(nx + sep, -9.2, 1.2)
-				nx = crate_x - sep
+	if grabbing_ice:
+		ice_x = clampf(nx - grab_side * sep, -8.0, 1.5)
+		ice_vx = gvx
+		nx = ice_x + grab_side * sep
+	elif not ice_in_chasm and gy < 1.15 and absf(nx - ice_x) < sep:
+		if gx >= ice_x:
+			ice_x = clampf(nx - sep, -8.0, 1.5)
+			ice_vx = minf(gvx, -1.2)
+			nx = ice_x + sep
+		else:
+			ice_x = clampf(nx + sep, -8.0, 1.5)
+			ice_vx = maxf(gvx, 1.2)
+			nx = ice_x - sep
+
+	# Solid wall against Exit Plateau (+10.5, y = 2.4)
+	if nx > 10.5 - GIRL_HALF_W and gy < 2.05 and gx <= 10.5 - GIRL_HALF_W:
+		nx = 10.5 - GIRL_HALF_W
 
 	var floor_y := _get_floor_y(nx, gy, true)
 	gx = nx
 	if ny <= floor_y and gvy <= 0.0 and floor_y > -50.0:
 		if not g_ground and gvy < -4.0:
 			girl.trigger_land_squash()
-			_spawn_dust(gx, gy)
+			_spawn_fx(Vector3(gx, floor_y + 0.1, 0.3), Color("#d0dce6"), 5)
 		gy = floor_y
 		gvy = 0.0
 		g_ground = true
@@ -576,24 +875,33 @@ func _step_girl(dt: float) -> void:
 		gy = ny
 		g_ground = false
 
-	if g_ground and absf(gvx) > 2.0 and randf() < 0.14:
-		_spawn_dust(gx, gy)
-
-	if gy < -6.5:
-		gx = -7.2; gy = 0.5; gvx = 0.0; gvy = 0.0
-		trolls += 1
-		_update_active_ui()
-		girl.trigger_surprised()
-		girl.say("WHOOPS!", 1.3)
-		_show_status("Fell into flat-earth space! (+1 Troll)", 1.8)
+	# Flat-Earth Edge Wrap on far-left (-11.5) -> drops out of sky above Gong!
+	if gx < -11.6 or gy < -6.5:
+		if gx < -11.6:
+			gx = -5.8; gy = 5.4; gvx = 0.0; gvy = -1.0
+			trolls += 1
+			_update_active_ui()
+			girl.trigger_surprised()
+			girl.say("EDGE WRAP?!", 1.5)
+			_show_status("FLAT-EARTH EDGE WRAP!", 1.8)
+		else:
+			gx = -7.0; gy = 1.0; gvx = 0.0; gvy = 0.0
+			trolls += 1
+			_update_active_ui()
+			_show_status("Respawned! (+1 Surprise)", 1.6)
 
 
 func _step_cat(dt: float) -> void:
 	var r := 1.0 if (Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) else 0.0
 	var l := 1.0 if (Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)) else 0.0
-	# Cat has NORMAL left-right controls! (Chaos when switching Tab!)
-	var mv := (r - l) if active_idx == 1 else 0.0
-	cvx = mv * CAT_SPEED - sin(world_angle) * 4.0
+	var mv := (r - l) if active_idx == 1 else 0.0 # Cat NORMAL A/D!
+
+	if absf(mv) > 0.1 and cat_loaf:
+		cat_loaf = false
+		cat.set_loaf(false)
+		_update_active_ui()
+
+	cvx = mv * CAT_SPEED - (sin(world_angle) * 5.0 if not cat_loaf else 0.0)
 
 	c_coyote = 0.12 if c_ground else maxf(c_coyote - dt, 0.0)
 	c_jump_buf = maxf(c_jump_buf - dt, 0.0)
@@ -603,20 +911,21 @@ func _step_cat(dt: float) -> void:
 		c_coyote = 0.0
 		c_jump_buf = 0.0
 		cat.trigger_jump_stretch()
-		_spawn_dust(cx, cy)
+		_spawn_fx(Vector3(cx, cy + 0.1, 0.4), Color("#ffe0b2"), 4)
 
-	var in_updraft := fake_exit_triggered and cx >= -1.6 and cx <= 0.6 and cy < 4.5
-	cvy -= (-16.0 if in_updraft else GRAVITY) * dt
-	cvy = clampf(cvy, -20.0, 9.5)
-
+	cvy -= GRAVITY * dt
 	var nx := cx + cvx * dt
 	var ny := cy + cvy * dt
+
+	if nx > 10.5 - CAT_HALF_W and cy < 2.05 and cx <= 10.5 - CAT_HALF_W:
+		nx = 10.5 - CAT_HALF_W
+
 	var floor_y := _get_floor_y(nx, cy, false)
 	cx = nx
 	if ny <= floor_y and cvy <= 0.0 and floor_y > -50.0:
 		if not c_ground and cvy < -4.0:
 			cat.trigger_land_squash()
-			_spawn_dust(cx, cy)
+			_spawn_fx(Vector3(cx, floor_y + 0.1, 0.4), Color("#ffe0b2"), 4)
 		cy = floor_y
 		cvy = 0.0
 		c_ground = true
@@ -624,192 +933,118 @@ func _step_cat(dt: float) -> void:
 		cy = ny
 		c_ground = false
 
-	if c_ground and absf(cvx) > 2.0 and randf() < 0.14:
-		_spawn_dust(cx, cy)
-
-	if cy < -6.5:
-		cx = -5.6; cy = 0.5; cvx = 0.0; cvy = 0.0
+	if cx < -11.6 or cy < -6.5:
+		cx = -5.4; cy = 1.5; cvx = 0.0; cvy = 0.0
 		trolls += 1
 		_update_active_ui()
-		cat.say("HISS!", 1.3)
-		_show_status("Cat floated off the edge! (+1 Troll)", 1.8)
+		cat.say("MROW!", 1.3)
 
 
 func _get_floor_y(x: float, cur_y: float, is_girl: bool) -> float:
-	# Sky Shelf (-6.2..-1.6, y = 3.2)
-	if x >= -6.2 and x <= -1.6 and cur_y >= 2.95:
-		return 3.2
-	# Left main plateau (-10.0..+2.0, y = 0)
-	if x >= -10.0 and x <= 2.0:
-		if is_girl and crate_spawned and crate_y <= 0.7 and absf(x - crate_x) < CRATE_HALF_W + 0.15 and cur_y >= 0.95:
-			return 1.24
+	if x >= -11.5 and x <= 1.5:
+		if is_girl and not ice_in_chasm and absf(x - ice_x) < ICE_HALF_W + 0.15 and cur_y >= 1.0:
+			return 1.3
 		return 0.0
-	# Retractable chasm bridge (+2.0..+7.6)
-	if x > 2.0 and x < 7.6 and bridge_progress >= 0.92:
+	if x > 1.5 and x < 6.5:
+		if obsidian_ready:
+			return 0.0
+		return -2.2
+	if x >= 6.5 and x <= 7.6:
 		return 0.0
-	# Far exit plateau (+7.6..+12.6)
-	if x >= 7.6 and x <= 12.6:
-		return 0.0
+	# Seesaw Ramp (+6.5..+10.5, pivot +8.5 at y=1.15)
+	if x > 6.45 and x < 10.55:
+		var ramp_y := 1.15 + (x - 8.5) * tan(ramp_angle) + 0.12
+		if cur_y >= ramp_y - 0.85:
+			return ramp_y
+	# High Exit Plateau (+10.5..+14.8, y = 2.4)
+	if x >= 10.5 and x <= 14.8:
+		return 2.4
 	return -99.0
 
 
-func _step_crate(dt: float) -> void:
-	if not crate_spawned:
-		return
-	if crate_y > 0.62:
-		crate_vy -= GRAVITY * dt
-		crate_y = maxf(crate_y + crate_vy * dt, 0.62)
-		if crate_y == 0.62:
-			shake_t = 0.14
-			_spawn_dust(crate_x, 0.0)
-	crate_mesh.position = Vector3(crate_x, crate_y, 0.0)
+func _step_ramp_and_door(dt: float) -> void:
+	# Cat Loaf Weight on Ramp Left Pad (+6.6..+7.7) tilts right end UP to y = 2.4!
+	var cat_on_pad := cx >= 6.5 and cx <= 7.8 and cy >= 0.0 and cy <= 1.5
+	var cat_weight := 5.0 if (cat_on_pad and cat_loaf) else (0.5 if cat_on_pad else 0.0)
+	var girl_on_pad := gx >= 6.5 and gx <= 7.8 and gy >= 0.0 and gy <= 1.5
+	var total_left_w := cat_weight + (2.0 if girl_on_pad else 0.0)
 
-
-func _step_puzzles_and_trolls(dt: float) -> void:
-	# Animate updraft rings
-	if fake_exit_triggered:
-		for i in range(updraft_rings.size()):
-			var r: MeshInstance3D = updraft_rings[i]
-			r.visible = true
-			r.position.y = fmod(0.4 + i * 0.9 + elapsed * 2.2, 3.8)
-
-	# Rage-Bait #1: Fake Exit Door at x = -0.5
-	if not fake_exit_triggered:
-		if (absf(gx - (-0.5)) < 1.15 and gy < 1.2) or (absf(cx - (-0.5)) < 1.15 and cy < 1.2):
-			fake_exit_triggered = true
-			fake_door_sp.visible = false
-			trolls += 1
-			_update_active_ui()
-			shake_t = 0.22
-			girl.trigger_surprised()
-			girl.say("FAKE EXIT?!", 1.8)
-			cat.say("Mrow!!", 1.5)
-			_show_status("FAKE EXIT! Flat earth has no shortcuts! (Use updraft!)", 2.8)
-
-	# Plate A (Sky Shelf x = -3.8, y = 3.2)
-	var prev_a := plate_a_on
-	plate_a_on = (absf(cx - (-3.8)) < 0.95 and absf(cy - 3.2) < 0.4) or (absf(gx - (-3.8)) < 0.95 and absf(gy - 3.2) < 0.4)
-	if plate_a_on and not prev_a and not crate_spawned:
-		crate_spawned = true
-		crate_mesh.visible = true
-		crate_x = -6.0
-		crate_y = 5.5
-		crate_vy = 0.0
-		cat.trigger_happy()
-		cat.say("Purr~!", 1.5)
-		_show_status("Sky Plate A pressed! Crate dropped—put it on Blue Plate B!", 2.8)
-
-	# Plate B (Lower deck x = -4.2, y = 0.0) -> needs crate OR girl
-	var crate_on_b := crate_spawned and crate_y <= 0.7 and absf(crate_x - (-4.2)) < 0.95
-	var girl_on_b := absf(gx - (-4.2)) < 0.85 and gy < 0.35
-	plate_b_on = crate_on_b or girl_on_b
-
-	plate_a_mesh.position.y = 3.22 if plate_a_on else 3.26
-	plate_b_mesh.position.y = 0.02 if plate_b_on else 0.06
-
-	# Lock switch Plate C (Far plateau x = +8.6)
-	if not bridge_locked and ((absf(gx - 8.6) < 0.95 and gy < 0.4) or (absf(cx - 8.6) < 0.95 and cy < 0.4)):
-		bridge_locked = true
-		plate_c_mesh.position.y = 0.02
-		target_angle = 0.0
-		turbulence_t = 0.0
+	if not ramp_locked and absf(gx - 11.0) < 0.9 and absf(gy - 2.4) < 0.4:
+		ramp_locked = true
+		lock_switch_mesh.position.y = 2.41
 		girl.trigger_happy()
-		girl.say("LOCKED!", 1.5)
-		_show_status("Bridge locked! Bring the Cat over to the Exit!", 2.5)
+		girl.say("RAMP LOCKED!", 1.5)
+		_show_status("Ramp locked! Bring the Cat up to the Exit Door!", 2.5)
 
-	# Chasm bridge extension / retraction
-	var want_bridge := bridge_locked or (plate_a_on and plate_b_on)
-	if want_bridge:
-		bridge_progress = minf(bridge_progress + dt * 3.5, 1.0)
-	else:
-		if bridge_progress > 0.2 and not bridge_trolled and (gx > 1.8 or cx > 1.8):
-			bridge_trolled = true
+	var target_ramp_angle := 0.56 if (ramp_locked or total_left_w >= 4.0) else -0.35
+	ramp_angle = lerpf(ramp_angle, target_ramp_angle, 1.0 - exp(-6.0 * dt))
+	ramp_pivot.rotation.z = ramp_angle
+
+	# Shy Exit Door: runs away from Girl unless Cat charms it!
+	if not door_charmed and gy >= 2.1 and gx > 10.8 and absf(gx - door_x) < 1.8:
+		if door_scared_cd <= 0.0:
+			door_scared_cd = 1.1
 			trolls += 1
 			_update_active_ui()
-			girl.say("HEY!!", 1.4)
-			_show_status("BRIDGE RETRACTED! Keep BOTH plates held!", 2.4)
-		bridge_progress = maxf(bridge_progress - dt * 5.0, 0.0)
+			girl.trigger_surprised()
+			girl.say("HEY STOP!", 1.3)
+			_show_status("SHY EXIT DOOR IS SCARED OF HUMANS! Send the Cat!", 2.4)
+		door_x = 14.1 if door_x < 13.3 else 11.4
 
-	if bridge_progress > 0.02:
-		bridge_mesh.visible = true
-		bridge_mesh.scale.x = bridge_progress
-		bridge_mesh.position.x = 2.0 + 2.8 * bridge_progress
-		bridge_mat.albedo_color = Color("#7aff9c") if bridge_locked else (Color("#5ee8ff") if want_bridge else Color("#ff7070"))
-	else:
-		bridge_mesh.visible = false
+	door_sp.position.x = lerpf(door_sp.position.x, door_x, 1.0 - exp(-9.0 * dt))
 
-	# Rage-Bait #3: Unexpected Flat-Earth Turbulence mid-bridge!
-	if not bridge_locked and not turbulence_triggered and gx > 4.2 and gy >= -0.2:
-		turbulence_triggered = true
-		turbulence_t = 1.6
-		trolls += 1
-		_update_active_ui()
-		girl.trigger_surprised()
-		girl.say("WHOA!!", 1.4)
-		_show_status("UNEXPECTED FLAT-EARTH TURBULENCE!!", 1.8)
-
-	if turbulence_t > 0.0:
-		turbulence_t -= dt
-		target_angle = deg_to_rad(7.0 if sin(elapsed * 5.0) >= 0.0 else -7.0)
-		if turbulence_t <= 0.0:
-			target_angle = 0.0
-	world_angle = lerpf(world_angle, target_angle, 1.0 - exp(-6.0 * dt))
-
-	# Context prompt
-	if active_idx == 0 and crate_spawned and crate_y <= 0.7 and absf(gx - crate_x) <= CRATE_HALF_W + GIRL_HALF_W + 0.35 and gy < 0.4:
-		lbl_context.text = "Grabbing Box" if grabbing_crate else "Push / Hold [E] Grab"
+	# Context prompts
+	if active_idx == 0:
+		if not gate_open and absf(gx - (-8.4)) < 1.8:
+			lbl_context.text = "[E / Click] Break Gate"
+		elif absf(gx - (-5.8)) < 1.7:
+			lbl_context.text = "[E / Click] Tilt Gong"
+		elif not ice_in_chasm and absf(gx - ice_x) <= ICE_HALF_W + GIRL_HALF_W + 0.35:
+			lbl_context.text = "Grabbing Ice" if grabbing_ice else "Push / Hold [E] Grab"
+		else:
+			lbl_context.text = ""
 	else:
 		lbl_context.text = ""
 
-	# Real Exit Door (x = +11.2): BOTH Girl & Cat required!
-	if absf(gx - 11.2) < 1.1 and gy < 1.2:
-		if absf(cx - 11.2) < 2.2 and cy < 1.5:
-			won = true
-			girl.trigger_happy()
-			cat.trigger_happy()
-			girl.say("WE MADE IT!", 4.0)
-			cat.say("PURR!!", 4.0)
-			_show_status("YOU SURVIVED FLAT EARTH TOGETHER!\nTrolls Survived: %d   •   [R] Replay" % trolls, 99.0)
-		elif no_cat_boop_cd <= 0.0:
-			no_cat_boop_cd = 1.5
-			gvx = -6.0
-			gvy = 5.0
-			g_ground = false
-			trolls += 1
-			_update_active_ui()
-			girl.trigger_surprised()
-			girl.say("MY CAT!", 1.4)
-			cat.say("MROW?!", 1.6)
-			_show_status("NO CAT LEFT BEHIND! Bring your cat to the exit!", 2.2)
+	# Win condition: Door charmed by Cat + both Girl & Cat at Door!
+	if door_charmed and absf(gx - door_sp.position.x) < 1.2 and gy >= 2.1 and absf(cx - door_sp.position.x) < 1.8 and cy >= 2.1:
+		won = true
+		girl.trigger_happy()
+		cat.trigger_happy()
+		girl.say("WE BEAT IT!!", 4.0)
+		cat.say("PURR!! ♥", 4.0)
+		_spawn_fx(Vector3(door_sp.position.x, 3.8, 0.3), Color("#ffe566"), 28)
+		_show_status("FLAT EARTH CONQUERED TOGETHER!\nSurprises Survived: %d   •   [R] Replay" % trolls, 99.0)
 
 
-func _update_dust(dt: float) -> void:
+func _update_fx(dt: float) -> void:
 	var keep: Array[Dictionary] = []
-	for d: Dictionary in dust_puffs:
-		d["life"] = float(d["life"]) - dt
-		var m: MeshInstance3D = d["node"]
-		if float(d["life"]) > 0.0:
-			var a: float = clampf(float(d["life"]) / 0.3, 0.0, 1.0)
-			var dm: StandardMaterial3D = d["mat"]
-			dm.albedo_color.a = a * 0.65
-			m.scale = Vector3.ONE * (1.0 + (1.0 - a) * 1.4)
-			keep.append(d)
+	for p: Dictionary in fx_particles:
+		p["life"] = float(p["life"]) - dt
+		var m: MeshInstance3D = p["node"]
+		if float(p["life"]) > 0.0:
+			p["vy"] = float(p["vy"]) - 12.0 * dt
+			m.position.x += float(p["vx"]) * dt
+			m.position.y += float(p["vy"]) * dt
+			var pm: StandardMaterial3D = p["mat"]
+			pm.albedo_color.a = clampf(float(p["life"]) / 0.5, 0.0, 1.0)
+			keep.append(p)
 		else:
 			m.queue_free()
-	dust_puffs = keep
+	fx_particles = keep
 
 
 func _update_camera(dt: float) -> void:
 	var target_pos: Vector3
 	var target_look: Vector3
 	if cam_wide or won:
-		target_pos = Vector3(1.2, 6.8, 17.5)
-		target_look = Vector3(1.2, 0.6, -0.3)
+		target_pos = Vector3(1.6, 7.2, 18.2)
+		target_look = Vector3(1.6, 0.6, -0.3)
 	else:
 		var ax := gx if active_idx == 0 else cx
 		var ay := gy if active_idx == 0 else cy
-		target_pos = Vector3(ax * 0.85, maxf(ay * 0.6, -0.2) + 4.1, 8.2)
-		target_look = Vector3(ax * 0.85, maxf(ay * 0.6, -0.2) + 0.85, -0.5)
+		target_pos = Vector3(ax * 0.85, maxf(ay * 0.65, -0.2) + 4.3, 8.6)
+		target_look = Vector3(ax * 0.85, maxf(ay * 0.65, -0.2) + 0.9, -0.5)
 	cam.position = cam.position.lerp(target_pos, 1.0 - exp(-5.5 * dt))
 	cam_look = cam_look.lerp(target_look, 1.0 - exp(-6.5 * dt))
 	cam.look_at(cam_look, Vector3.UP)

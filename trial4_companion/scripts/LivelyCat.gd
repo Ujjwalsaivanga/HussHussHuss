@@ -15,9 +15,10 @@ var blink_timer := 1.5
 var blink_left := 0.0
 var happy_timer := 0.0
 var thought_timer := 0.0
-var chatter_timer := 3.5
+var chatter_timer := 4.0
 var squash_scale := Vector3.ONE
 var facing_sign := 1.0
+var is_loaf := false
 
 
 func _ready() -> void:
@@ -28,23 +29,23 @@ func _ready() -> void:
 	sprite.texture = tex_cat
 	sprite.hframes = 5
 	sprite.frame = 0
-	sprite.pixel_size = 0.056 # 18px tall -> ~1.0m cute companion cat
+	sprite.pixel_size = 0.048 # 24px tall -> ~1.15m rich detailed pixel cat
 	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	sprite.shaded = true
 	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
 	sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-	sprite.position.y = 9.0 * sprite.pixel_size
+	sprite.position.y = 12.0 * sprite.pixel_size
 	squash_pivot.add_child(sprite)
 
 	shadow_disc = MeshInstance3D.new()
 	var sm := CylinderMesh.new()
-	sm.top_radius = 0.34
-	sm.bottom_radius = 0.34
+	sm.top_radius = 0.4
+	sm.bottom_radius = 0.4
 	sm.height = 0.02
 	sm.radial_segments = 14
 	shadow_disc.mesh = sm
 	var smat := StandardMaterial3D.new()
-	smat.albedo_color = Color(0.03, 0.05, 0.06, 0.42)
+	smat.albedo_color = Color(0.03, 0.05, 0.06, 0.44)
 	smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	shadow_disc.material_override = smat
@@ -53,8 +54,8 @@ func _ready() -> void:
 
 	active_ring = MeshInstance3D.new()
 	var tm := TorusMesh.new()
-	tm.inner_radius = 0.42
-	tm.outer_radius = 0.52
+	tm.inner_radius = 0.46
+	tm.outer_radius = 0.56
 	active_ring.mesh = tm
 	var rmat := StandardMaterial3D.new()
 	rmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -69,7 +70,7 @@ func _ready() -> void:
 	thought_lbl.font_size = 28
 	thought_lbl.outline_size = 6
 	thought_lbl.modulate = Color("#ffd28a")
-	thought_lbl.position = Vector3(0.0, 1.35, 0.1)
+	thought_lbl.position = Vector3(0.0, 1.45, 0.1)
 	thought_lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	thought_lbl.text = ""
 	add_child(thought_lbl)
@@ -77,6 +78,16 @@ func _ready() -> void:
 
 func set_active(is_active: bool) -> void:
 	active_ring.visible = is_active
+
+
+func set_loaf(loaf_on: bool) -> void:
+	if loaf_on != is_loaf:
+		is_loaf = loaf_on
+		if is_loaf:
+			squash_scale = Vector3(1.28, 0.72, 1.28)
+			say("LOAF! (5kg)", 1.6)
+		else:
+			squash_scale = Vector3(0.88, 1.16, 0.88)
 
 
 func say(txt: String, dur: float = 1.5) -> void:
@@ -107,12 +118,11 @@ func update_life(dt: float, move_vx: float, speed_ratio: float, on_ground: bool,
 		if thought_timer <= 0.0:
 			thought_lbl.text = ""
 
-	# Occasional idle cat curiosity chatter
-	if not active_ring.visible and thought_timer <= 0.0:
+	if not active_ring.visible and not is_loaf and thought_timer <= 0.0:
 		chatter_timer -= dt
 		if chatter_timer <= 0.0:
-			chatter_timer = randf_range(4.0, 7.5)
-			var lines := ["Mrow?", "Purr~", "*twitch*", "?!"]
+			chatter_timer = randf_range(4.2, 7.8)
+			var lines := ["Mrow?", "Purr~", "*ear twitch*", "?!"]
 			say(lines[randi() % lines.size()], 1.3)
 
 	if active_ring.visible:
@@ -131,9 +141,9 @@ func update_life(dt: float, move_vx: float, speed_ratio: float, on_ground: bool,
 	elif not active_ring.visible:
 		facing_sign = 1.0 if look_toward_x >= position.x else -1.0
 
-	sprite.flip_h = (facing_sign > 0.0) # cat sprite faces left natively
+	sprite.flip_h = (facing_sign > 0.0) # native sprite faces left
 
-	if happy_timer > 0.0:
+	if is_loaf or happy_timer > 0.0:
 		sprite.frame = 4
 	elif blink_left > 0.0 and speed_ratio < 0.1:
 		sprite.frame = 1
@@ -146,14 +156,18 @@ func update_life(dt: float, move_vx: float, speed_ratio: float, on_ground: bool,
 	if not on_ground:
 		squash_pivot.position.y = 0.04 * sin(elapsed * 16.0)
 		squash_pivot.rotation.z = -facing_sign * 0.12
+	elif is_loaf:
+		squash_pivot.position.y = sin(elapsed * 4.5) * 0.012
+		squash_pivot.rotation.z = 0.0
 	elif speed_ratio > 0.1:
-		squash_pivot.position.y = absf(sin(walk_phase)) * 0.08
-		squash_pivot.rotation.z = sin(walk_phase) * 0.08
+		squash_pivot.position.y = absf(sin(walk_phase)) * 0.085
+		squash_pivot.rotation.z = sin(walk_phase) * 0.085
 	else:
 		var purr := sin(elapsed * 3.5)
-		squash_pivot.position.y = purr * 0.02
-		squash_pivot.rotation.z = sin(elapsed * 1.8) * 0.03
+		squash_pivot.position.y = purr * 0.022
+		squash_pivot.rotation.z = sin(elapsed * 1.8) * 0.032
 
 	squash_scale = squash_scale.lerp(Vector3.ONE, 1.0 - exp(-12.0 * dt))
 	squash_pivot.scale = squash_scale
 	shadow_disc.visible = on_ground
+	shadow_disc.scale = Vector3(1.25, 1.0, 1.25) if is_loaf else Vector3.ONE
