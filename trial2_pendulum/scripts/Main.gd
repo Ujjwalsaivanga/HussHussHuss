@@ -1,0 +1,905 @@
+extends Node3D
+
+enum Stage { POUR, SEESAW, TORTOISE, VICTORY }
+
+const WALK_SPEED := 6.0
+const JUMP_VEL := 9.2
+const GRAVITY := 22.0
+const SLAB_DEPTH := 2.6
+
+var tex_player: Texture2D = preload("res://assets/sprites/player.png")
+var tex_crate: Texture2D = preload("res://assets/sprites/crate.png")
+var tex_gong: Texture2D = preload("res://assets/sprites/gong.png")
+var tex_door: Texture2D = preload("res://assets/sprites/exit_door.png")
+var tex_tortoise: Texture2D = preload("res://assets/sprites/tortoise.png")
+var tex_stone: Texture2D = preload("res://assets/sprites/stone.png")
+var tex_grass: Texture2D = preload("res://assets/sprites/grass_top.png")
+var tex_dirt: Texture2D = preload("res://assets/sprites/dirt_side.png")
+var tex_plank: Texture2D = preload("res://assets/sprites/plank.png")
+var tex_water: Texture2D = preload("res://assets/sprites/water_tile.png")
+var tex_stone_tile: Texture2D = preload("res://assets/sprites/stone_tile.png")
+
+var cam: Camera3D
+var world_base: Node3D
+var world_pivot: Node3D
+var stage_root: Node3D
+var player_node: Node3D
+var player_sprite: Sprite3D
+
+var lbl_title: Label
+var lbl_stages: Label
+var lbl_balance: Label
+var lbl_status: Label
+var lbl_hint: Label
+
+var stage: int = Stage.POUR
+var world_angle := 0.0
+var target_world_angle := 0.0
+var elapsed := 0.0
+var shake_t := 0.0
+var status_t := 0.0
+
+# Player slab-local physics
+var px := 0.0
+var py := 0.0
+var pvx := 0.0
+var pvy := 0.0
+var on_ground := true
+var coyote_t := 0.0
+var jump_buf := 0.0
+var facing := 1
+var anim_t := 0.0
+var fallen_dead := false
+
+# Stage 1: Pour the World nodes & state
+var gong_struck := false
+var gong_ring_t := 0.0
+var gong_ring_mesh: MeshInstance3D
+var crate_mesh: MeshInstance3D
+var crate_x := 3.5
+var crate_y := 0.62
+var crate_vx := 0.0
+var crack_plugged := false
+var gate_open := false
+var gate_mesh: MeshInstance3D
+var basin_water_mesh: MeshInstance3D
+var basin_water_level := 1.0
+var stream_mesh: MeshInstance3D
+var drain_mesh: MeshInstance3D
+var water_flow_x := 5.6
+var pit_water_mesh: MeshInstance3D
+var pit_water_h := 0.0
+var water_drained := false
+var raft_mesh: MeshInstance3D
+var raft_y := -2.05
+var stones: Array = []
+
+# Stage 2 & 3: Seesaw & Tortoise nodes & state
+const SEESAW_MIN_X := -6.5
+const SEESAW_MAX_X := 13.2
+const SEESAW_DOOR_X := 12.0
+var seesaw_crate_mesh: MeshInstance3D
+var seesaw_crate_x := -1.6
+var tortoise_sprite: Sprite3D
+var tortoise_x := -1.0
+var tortoise_anim_t := 0.0
+var tortoise_started := false
+var tipping_lost := false
+var rock_stop_node: Node3D
+var fulcrum_node: Node3D
+
+
+func _ready() -> void:
+	_setup_env_and_lights()
+	_build_cosmos_and_base()
+	_build_player()
+	_build_camera()
+	_build_hud()
+	_enter_stage(Stage.POUR)
+
+
+func _pixel_mat(tex: Texture2D, uv_scale: Vector3 = Vector3.ONE, albedo: Color = Color.WHITE, transparent: bool = false) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.albedo_color = albedo
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	m.uv1_scale = uv_scale
+	m.roughness = 0.92
+	if transparent:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	return m
+
+
+func _setup_env_and_lights() -> void:
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("#0d1324")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("#9cb6d4")
+	env.ambient_light_energy = 0.6
+	env.fog_enabled = true
+	env.fog_light_color = Color("#0d1324")
+	env.fog_density = 0.01
+
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	var sun := DirectionalLight3D.new()
+	sun.look_at_from_position(Vector3(8, 16, 12), Vector3.ZERO, Vector3.UP)
+	sun.light_color = Color("#fff2dc")
+	sun.light_energy = 1.4
+	sun.shadow_enabled = true
+	add_child(sun)
+
+
+func _build_cosmos_and_base() -> void:
+	# Starfield around the 2.5D flat-earth slabs
+	var star_mesh := MultiMeshInstance3D.new()
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.instance_count = 160
+	var box := BoxMesh.new()
+	box.size = Vector3(0.14, 0.14, 0.14)
+	var smat := StandardMaterial3D.new()
+	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	smat.albedo_color = Color("#dceaff")
+	box.material = smat
+	mm.mesh = box
+	for i in range(160):
+		var x: float = fmod(i * 7.31, 44.0) - 22.0
+		var y: float = fmod(i * 4.17, 22.0) - 9.0
+		var z: float = -8.0 - float(i % 10)
+		mm.set_instance_transform(i, Transform3D(Basis(), Vector3(x, y, z)))
+	star_mesh.multimesh = mm
+	add_child(star_mesh)
+
+	world_base = Node3D.new()
+	add_child(world_base)
+
+	# Stationary Stone Fulcrum (▲) at x = 0, tip touching y = -0.75
+	fulcrum_node = Node3D.new()
+	var fmesh := MeshInstance3D.new()
+	var prism := PrismMesh.new()
+	prism.size = Vector3(2.0, 1.8, 2.2)
+	fmesh.mesh = prism
+	fmesh.material_override = _pixel_mat(tex_stone_tile, Vector3(2, 2, 1))
+	fmesh.position = Vector3(0.0, -1.65, 0.0)
+	fulcrum_node.add_child(fmesh)
+	world_base.add_child(fulcrum_node)
+
+	# Stationary Resting Rock Stop under left side for Stages 2 & 3
+	rock_stop_node = Node3D.new()
+	var rmesh := MeshInstance3D.new()
+	var rbox := BoxMesh.new()
+	rbox.size = Vector3(2.4, 1.4, 2.2)
+	rmesh.mesh = rbox
+	rmesh.material_override = _pixel_mat(tex_stone_tile, Vector3(2, 1, 1))
+	rmesh.position = Vector3(-5.2, -2.15, 0.0)
+	rock_stop_node.add_child(rmesh)
+	world_base.add_child(rock_stop_node)
+
+	world_pivot = Node3D.new()
+	add_child(world_pivot)
+
+	stage_root = Node3D.new()
+	world_pivot.add_child(stage_root)
+
+
+func _build_player() -> void:
+	player_node = Node3D.new()
+	world_pivot.add_child(player_node)
+
+	player_sprite = Sprite3D.new()
+	player_sprite.texture = tex_player
+	player_sprite.hframes = 4
+	player_sprite.pixel_size = 0.068
+	player_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	player_sprite.shaded = true
+	player_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	player_sprite.position.y = 12.0 * player_sprite.pixel_size
+	player_node.add_child(player_sprite)
+
+
+func _build_camera() -> void:
+	cam = Camera3D.new()
+	cam.fov = 44.0
+	add_child(cam)
+
+
+func _build_hud() -> void:
+	var canvas := CanvasLayer.new()
+	add_child(canvas)
+
+	lbl_title = _make_label(Vector2(20, 14), Vector2(420, 32), 20, Color("#fbf3e4"), canvas)
+	lbl_stages = _make_label(Vector2(740, 14), Vector2(520, 26), 14, Color("#b8cbe6"), canvas)
+	lbl_stages.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	lbl_stages.text = "[1] Pour the World   [2] Seesaw   [3] Tortoise   [R] Reset"
+
+	lbl_balance = _make_label(Vector2(240, 48), Vector2(800, 28), 16, Color("#ffe196"), canvas)
+	lbl_balance.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	lbl_status = _make_label(Vector2(240, 96), Vector2(800, 64), 22, Color.WHITE, canvas)
+	lbl_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+	lbl_hint = _make_label(Vector2(140, 676), Vector2(1000, 28), 15, Color("#e8effa"), canvas)
+	lbl_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+func _make_label(pos: Vector2, sz: Vector2, fsize: int, col: Color, parent: Node) -> Label:
+	var l := Label.new()
+	l.position = pos
+	l.size = sz
+	l.add_theme_font_size_override("font_size", fsize)
+	l.add_theme_color_override("font_color", col)
+	l.add_theme_color_override("font_shadow_color", Color(0.04, 0.05, 0.09, 0.9))
+	l.add_theme_constant_override("shadow_offset_x", 2)
+	l.add_theme_constant_override("shadow_offset_y", 2)
+	parent.add_child(l)
+	return l
+
+
+func _add_slab_block(x0: float, x1: float, y_top: float, height: float) -> void:
+	var w: float = x1 - x0
+	var cx: float = (x0 + x1) * 0.5
+
+	# Soil body
+	var soil := MeshInstance3D.new()
+	var sbox := BoxMesh.new()
+	sbox.size = Vector3(w, height, SLAB_DEPTH)
+	soil.mesh = sbox
+	soil.material_override = _pixel_mat(tex_dirt, Vector3(maxf(w * 0.6, 1.0), maxf(height * 0.8, 1.0), 1.0))
+	soil.position = Vector3(cx, y_top - height * 0.5, 0.0)
+	stage_root.add_child(soil)
+
+	# Grass top cap
+	var grass := MeshInstance3D.new()
+	var gbox := BoxMesh.new()
+	gbox.size = Vector3(w + 0.04, 0.16, SLAB_DEPTH + 0.04)
+	grass.mesh = gbox
+	grass.material_override = _pixel_mat(tex_grass, Vector3(maxf(w * 0.7, 1.0), 1.5, 1.0))
+	grass.position = Vector3(cx, y_top - 0.06, 0.0)
+	stage_root.add_child(grass)
+
+
+func _clear_stage_nodes() -> void:
+	for ch in stage_root.get_children():
+		ch.queue_free()
+	for st: Dictionary in stones:
+		var sp: Node = st["node"]
+		sp.queue_free()
+	stones.clear()
+
+
+func _enter_stage(new_stage: int) -> void:
+	_clear_stage_nodes()
+	stage = new_stage
+	world_angle = 0.0
+	target_world_angle = 0.0
+	world_pivot.rotation.z = 0.0
+	pvx = 0.0
+	pvy = 0.0
+	on_ground = true
+	fallen_dead = false
+	tipping_lost = false
+	lbl_balance.text = ""
+	lbl_status.text = ""
+	status_t = 0.0
+	player_sprite.visible = (stage != Stage.VICTORY)
+
+	if stage == Stage.POUR:
+		_setup_stage_pour()
+	elif stage == Stage.SEESAW:
+		_setup_stage_seesaw()
+	elif stage == Stage.TORTOISE:
+		_setup_stage_tortoise()
+	elif stage == Stage.VICTORY:
+		_setup_stage_victory()
+
+
+func _setup_stage_pour() -> void:
+	fulcrum_node.visible = true
+	rock_stop_node.visible = false
+	px = -0.6
+	py = 0.0
+	facing = -1
+	gong_struck = false
+	gong_ring_t = 0.0
+	crate_x = 3.4
+	crate_y = 0.6
+	crate_vx = 0.0
+	crack_plugged = false
+	gate_open = false
+	basin_water_level = 1.0
+	water_flow_x = 5.6
+	pit_water_h = 0.0
+	water_drained = false
+	raft_y = -2.05
+
+	cam.position = Vector3(0.0, 4.4, 15.8)
+	cam.look_at(Vector3(0.0, 0.4, 0.0), Vector3.UP)
+	lbl_title.text = "1. Pour the World"
+	lbl_hint.text = "A/D: Move  •  Space: Jump  •  E: Strike Left Gong  •  F / Click: Shoot Stone  •  R: Reset"
+
+	# Left gong terrace (-11.0..-7.8) & high exit cliff (-11.0..-8.2, y = 3.2)
+	_add_slab_block(-11.0, -7.8, 0.0, 1.1)
+	_add_slab_block(-11.0, -8.2, 3.2, 3.2)
+	# Pit floor (-7.8..-4.6, y = -2.2)
+	_add_slab_block(-7.8, -4.6, -2.2, 0.9)
+	# Deck left of crack (-4.6..-3.2) & right of crack (-1.8..10.6)
+	_add_slab_block(-4.6, -3.2, 0.0, 1.1)
+	_add_slab_block(-1.8, 10.6, 0.0, 1.1)
+
+	# Basin back wall (x = 10.2)
+	var bwall := MeshInstance3D.new()
+	var bwbox := BoxMesh.new()
+	bwbox.size = Vector3(0.5, 1.9, SLAB_DEPTH)
+	bwall.mesh = bwbox
+	bwall.material_override = _pixel_mat(tex_stone_tile, Vector3(1, 2, 1))
+	bwall.position = Vector3(10.35, 0.95, 0.0)
+	stage_root.add_child(bwall)
+
+	# Basin Water
+	basin_water_mesh = MeshInstance3D.new()
+	var bwm := BoxMesh.new()
+	bwm.size = Vector3(4.3, 1.6, SLAB_DEPTH - 0.3)
+	basin_water_mesh.mesh = bwm
+	basin_water_mesh.material_override = _pixel_mat(tex_water, Vector3(3, 1.5, 1), Color.WHITE, true)
+	basin_water_mesh.position = Vector3(7.95, 0.8, 0.0)
+	stage_root.add_child(basin_water_mesh)
+
+	# Basin Gate at x = 5.6
+	gate_mesh = MeshInstance3D.new()
+	var gm := BoxMesh.new()
+	gm.size = Vector3(0.35, 1.75, SLAB_DEPTH - 0.2)
+	gate_mesh.mesh = gm
+	gate_mesh.material_override = _pixel_mat(tex_plank, Vector3(1, 2, 1))
+	gate_mesh.position = Vector3(5.6, 0.875, 0.0)
+	stage_root.add_child(gate_mesh)
+
+	# Flowing water stream & crack drain (initially hidden)
+	stream_mesh = MeshInstance3D.new()
+	stream_mesh.mesh = BoxMesh.new()
+	stream_mesh.material_override = _pixel_mat(tex_water, Vector3(4, 1, 1), Color.WHITE, true)
+	stream_mesh.visible = false
+	stage_root.add_child(stream_mesh)
+
+	drain_mesh = MeshInstance3D.new()
+	var dm := BoxMesh.new()
+	dm.size = Vector3(0.8, 4.5, 1.4)
+	drain_mesh.mesh = dm
+	drain_mesh.material_override = _pixel_mat(tex_water, Vector3(1, 3, 1), Color.WHITE, true)
+	drain_mesh.position = Vector3(-2.5, -2.25, 0.0)
+	drain_mesh.visible = false
+	stage_root.add_child(drain_mesh)
+
+	# Pit rising water
+	pit_water_mesh = MeshInstance3D.new()
+	var pwm := BoxMesh.new()
+	pwm.size = Vector3(3.16, 1.0, SLAB_DEPTH - 0.15)
+	pit_water_mesh.mesh = pwm
+	pit_water_mesh.material_override = _pixel_mat(tex_water, Vector3(2.5, 2, 1), Color.WHITE, true)
+	pit_water_mesh.visible = false
+	stage_root.add_child(pit_water_mesh)
+
+	# Wooden Raft inside pit
+	raft_mesh = MeshInstance3D.new()
+	var rm := BoxMesh.new()
+	rm.size = Vector3(2.3, 0.28, 1.9)
+	raft_mesh.mesh = rm
+	raft_mesh.material_override = _pixel_mat(tex_plank, Vector3(2, 1, 1))
+	raft_mesh.position = Vector3(-6.2, raft_y, 0.0)
+	stage_root.add_child(raft_mesh)
+
+	# Sliding 3D Crate
+	crate_mesh = MeshInstance3D.new()
+	var cm := BoxMesh.new()
+	cm.size = Vector3(1.2, 1.2, 1.2)
+	crate_mesh.mesh = cm
+	crate_mesh.material_override = _pixel_mat(tex_crate)
+	crate_mesh.position = Vector3(crate_x, crate_y, 0.0)
+	stage_root.add_child(crate_mesh)
+
+	# Left Gong sprite
+	var gong_sp := Sprite3D.new()
+	gong_sp.texture = tex_gong
+	gong_sp.pixel_size = 0.062
+	gong_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	gong_sp.shaded = true
+	gong_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	gong_sp.position = Vector3(-9.4, 16.0 * gong_sp.pixel_size, 0.55)
+	stage_root.add_child(gong_sp)
+
+	# Gong shockwave ring
+	gong_ring_mesh = MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.8
+	torus.outer_radius = 0.95
+	gong_ring_mesh.mesh = torus
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring_mat.albedo_color = Color("#ffe082")
+	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	gong_ring_mesh.material_override = ring_mat
+	gong_ring_mesh.rotation.x = PI * 0.5
+	gong_ring_mesh.position = Vector3(-9.4, 1.0, 0.55)
+	gong_ring_mesh.visible = false
+	stage_root.add_child(gong_ring_mesh)
+
+	# Exit Door on high cliff
+	var door_sp := Sprite3D.new()
+	door_sp.texture = tex_door
+	door_sp.pixel_size = 0.062
+	door_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	door_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	door_sp.position = Vector3(-9.6, 3.2 + 18.0 * door_sp.pixel_size, -0.3)
+	stage_root.add_child(door_sp)
+
+
+func _setup_stage_seesaw() -> void:
+	fulcrum_node.visible = true
+	rock_stop_node.visible = true
+	px = 1.2
+	py = 0.0
+	facing = 1
+	seesaw_crate_x = -1.6
+	target_world_angle = deg_to_rad(6.5) # left down resting on rock stop
+	world_angle = target_world_angle
+
+	cam.position = Vector3(3.2, 4.4, 16.8)
+	cam.look_at(Vector3(3.2, 0.3, 0.0), Vector3.UP)
+	lbl_title.text = "2. Weight × Distance"
+	lbl_hint.text = "Push crate left so 4 × crate_dist >= 1 × 12m  •  R: Reset"
+
+	_add_slab_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.85)
+
+	# Heavy 4-unit crate
+	seesaw_crate_mesh = MeshInstance3D.new()
+	var cm := BoxMesh.new()
+	cm.size = Vector3(1.3, 1.3, 1.3)
+	seesaw_crate_mesh.mesh = cm
+	seesaw_crate_mesh.material_override = _pixel_mat(tex_crate)
+	seesaw_crate_mesh.position = Vector3(seesaw_crate_x, 0.65, 0.0)
+	stage_root.add_child(seesaw_crate_mesh)
+
+	# Exit door at +12m
+	var door_sp := Sprite3D.new()
+	door_sp.texture = tex_door
+	door_sp.pixel_size = 0.065
+	door_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	door_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	door_sp.position = Vector3(SEESAW_DOOR_X, 18.0 * door_sp.pixel_size, -0.3)
+	stage_root.add_child(door_sp)
+
+
+func _setup_stage_tortoise() -> void:
+	fulcrum_node.visible = true
+	rock_stop_node.visible = true
+	px = 0.8
+	py = 0.0
+	facing = 1
+	tortoise_x = -1.0
+	tortoise_started = false
+	target_world_angle = deg_to_rad(6.5)
+	world_angle = target_world_angle
+
+	cam.position = Vector3(3.2, 4.4, 16.8)
+	cam.look_at(Vector3(3.2, 0.3, 0.0), Vector3.UP)
+	lbl_title.text = "3. Walking Counterweight"
+	lbl_hint.text = "Tortoise weighs 4 but walks slowly. Don't rush ahead!  •  R: Reset"
+
+	_add_slab_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.85)
+
+	tortoise_sprite = Sprite3D.new()
+	tortoise_sprite.texture = tex_tortoise
+	tortoise_sprite.hframes = 2
+	tortoise_sprite.pixel_size = 0.075
+	tortoise_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	tortoise_sprite.shaded = true
+	tortoise_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	tortoise_sprite.position = Vector3(tortoise_x, 8.0 * tortoise_sprite.pixel_size, 0.2)
+	stage_root.add_child(tortoise_sprite)
+
+	var door_sp := Sprite3D.new()
+	door_sp.texture = tex_door
+	door_sp.pixel_size = 0.065
+	door_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	door_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	door_sp.position = Vector3(SEESAW_DOOR_X, 18.0 * door_sp.pixel_size, -0.3)
+	stage_root.add_child(door_sp)
+
+
+func _setup_stage_victory() -> void:
+	fulcrum_node.visible = true
+	rock_stop_node.visible = false
+	cam.position = Vector3(0.0, 3.8, 12.0)
+	cam.look_at(Vector3(0.0, 0.6, 0.0), Vector3.UP)
+	lbl_title.text = "Pendulum Mastered!"
+	lbl_status.text = "You balanced the flat earth!\nPress [1], [2], or [3] to replay."
+	lbl_hint.text = "1: Pour the World   •   2: Weight × Distance   •   3: Walking Tortoise"
+
+	_add_slab_block(-7.0, 7.0, 0.0, 0.9)
+	var door_sp := Sprite3D.new()
+	door_sp.texture = tex_door
+	door_sp.pixel_size = 0.065
+	door_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	door_sp.position = Vector3(0.0, 18.0 * door_sp.pixel_size, -0.2)
+	stage_root.add_child(door_sp)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_1:
+				_enter_stage(Stage.POUR)
+			KEY_2:
+				_enter_stage(Stage.SEESAW)
+			KEY_3:
+				_enter_stage(Stage.TORTOISE)
+			KEY_R:
+				if stage != Stage.VICTORY:
+					_enter_stage(stage)
+			KEY_SPACE, KEY_W, KEY_UP:
+				jump_buf = 0.12
+			KEY_E:
+				_trigger_interact()
+			KEY_F:
+				if stage == Stage.POUR:
+					_shoot_stone_auto()
+
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if stage == Stage.POUR and not fallen_dead:
+			_shoot_stone_auto()
+
+
+func _trigger_interact() -> void:
+	if stage == Stage.POUR and not fallen_dead:
+		if absf(px - (-9.4)) < 1.8 and absf(py) < 1.2 and not gong_struck:
+			gong_struck = true
+			gong_ring_t = 1.0
+			target_world_angle = deg_to_rad(8.5) # +Z rotates left side DOWN
+			shake_t = 0.25
+			_show_status("Gong struck! World leans left!", 2.0)
+		else:
+			_shoot_stone_auto()
+
+
+func _shoot_stone_auto() -> void:
+	if gate_open or fallen_dead:
+		return
+	var sx: float = px + 0.35
+	var sy: float = py + 0.65
+	var tx: float = 5.6
+	var ty: float = 0.95
+	var dx: float = tx - sx
+	var dy: float = ty - sy
+	var flight_t: float = clampf(absf(dx) / 14.0, 0.35, 1.0)
+	var vx: float = dx / flight_t
+	var vy: float = (dy + 0.5 * 12.0 * flight_t * flight_t) / flight_t
+
+	var sp := Sprite3D.new()
+	sp.texture = tex_stone
+	sp.pixel_size = 0.06
+	sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	sp.position = Vector3(sx, sy, 0.25)
+	world_pivot.add_child(sp)
+	stones.append({"node": sp, "x": sx, "y": sy, "vx": vx, "vy": vy})
+
+
+func _show_status(msg: String, dur: float = 2.0) -> void:
+	lbl_status.text = msg
+	status_t = dur
+
+
+func _process(delta: float) -> void:
+	var dt := minf(delta, 0.05)
+	elapsed += dt
+
+	if status_t > 0.0:
+		status_t -= dt
+		if status_t <= 0.0 and not fallen_dead and not tipping_lost:
+			lbl_status.text = ""
+
+	if shake_t > 0.0:
+		shake_t -= dt
+		cam.h_offset = randf_range(-0.12, 0.12)
+		cam.v_offset = randf_range(-0.12, 0.12)
+	else:
+		cam.h_offset = 0.0
+		cam.v_offset = 0.0
+
+	if stage == Stage.POUR:
+		_update_pour(dt)
+	elif stage == Stage.SEESAW:
+		_update_seesaw(dt)
+	elif stage == Stage.TORTOISE:
+		_update_tortoise(dt)
+
+	world_pivot.rotation.z = world_angle
+	player_node.position = Vector3(px, py, 0.25)
+	player_sprite.flip_h = (facing < 0)
+	if not on_ground:
+		player_sprite.frame = 3
+	elif absf(pvx) > 0.5:
+		anim_t += dt * 10.0
+		player_sprite.frame = 1 if int(anim_t) % 2 == 0 else 2
+	else:
+		player_sprite.frame = 0
+
+
+func _get_move_x() -> float:
+	var r := 1.0 if (Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) else 0.0
+	var l := 1.0 if (Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)) else 0.0
+	return r - l
+
+
+func _update_pour(dt: float) -> void:
+	if gong_ring_t > 0.0:
+		gong_ring_t = maxf(gong_ring_t - dt * 1.4, 0.0)
+		gong_ring_mesh.visible = gong_ring_t > 0.0
+		var sc: float = 0.5 + (1.0 - gong_ring_t) * 2.4
+		gong_ring_mesh.scale = Vector3(sc, 1.0, sc)
+
+	world_angle = lerpf(world_angle, target_world_angle, 1.0 - exp(-5.0 * dt))
+
+	# Slide crate when world leans left (+angle)
+	if gong_struck and not crack_plugged:
+		crate_vx -= sin(world_angle) * 14.0 * dt
+		crate_vx *= 0.96
+		crate_x += crate_vx * dt
+		if crate_x <= -2.5:
+			crate_x = -2.5
+			crate_y = -0.3
+			crate_vx = 0.0
+			crack_plugged = true
+			target_world_angle = deg_to_rad(3.2)
+			shake_t = 0.16
+			_show_status("Crack plugged! Jump onto raft & shoot the gate!", 2.5)
+	crate_mesh.position = Vector3(crate_x, crate_y, 0.0)
+
+	# Stone projectiles
+	var keep: Array = []
+	for st: Dictionary in stones:
+		st["vy"] -= 12.0 * dt
+		st["x"] += st["vx"] * dt
+		st["y"] += st["vy"] * dt
+		var sp: Sprite3D = st["node"]
+		sp.position = Vector3(st["x"], st["y"], 0.25)
+		if not gate_open and absf(st["x"] - 5.6) < 0.65 and st["y"] >= 0.0 and st["y"] <= 2.1:
+			gate_open = true
+			gate_mesh.visible = false
+			shake_t = 0.2
+			sp.queue_free()
+			continue
+		if st["x"] > -13.0 and st["x"] < 13.0 and st["y"] > -7.0:
+			keep.append(st)
+		else:
+			sp.queue_free()
+	stones = keep
+
+	# Water simulation
+	if gate_open:
+		basin_water_level = maxf(basin_water_level - dt * 0.42, 0.0)
+		basin_water_mesh.scale.y = maxf(basin_water_level, 0.01)
+		basin_water_mesh.position.y = 0.8 * basin_water_level
+		basin_water_mesh.visible = basin_water_level > 0.02
+
+		var stop_x: float = -2.5 if not crack_plugged else -4.6
+		if water_flow_x > stop_x:
+			water_flow_x = maxf(water_flow_x - 8.2 * dt, stop_x)
+		else:
+			if not crack_plugged:
+				drain_mesh.visible = basin_water_level > 0.02
+				if not water_drained:
+					water_drained = true
+					_show_status("Water drained through the crack! Plug first. [R]", 99.0)
+			else:
+				pit_water_h = minf(pit_water_h + 1.45 * dt, 3.55)
+				pit_water_mesh.visible = pit_water_h > 0.05
+				pit_water_mesh.scale.y = pit_water_h
+				pit_water_mesh.position = Vector3(-6.2, -2.2 + pit_water_h * 0.5, 0.0)
+
+		var sw: float = 5.8 - water_flow_x
+		if sw > 0.05 and basin_water_level > 0.02:
+			stream_mesh.visible = true
+			stream_mesh.scale = Vector3(sw, 0.35, SLAB_DEPTH - 0.5)
+			stream_mesh.position = Vector3(water_flow_x + sw * 0.5, 0.18, 0.0)
+		else:
+			stream_mesh.visible = false
+
+	var target_raft_y: float = maxf(-2.05, -2.2 + pit_water_h - 0.15)
+	var old_raft_y := raft_y
+	raft_y = lerpf(raft_y, target_raft_y, 1.0 - exp(-8.0 * dt))
+	raft_mesh.position.y = raft_y
+	var raft_dy := raft_y - old_raft_y
+
+	_step_player_pour(dt, raft_dy)
+
+	if not fallen_dead and absf(px - (-9.6)) < 0.95 and absf(py - 3.2) < 1.2:
+		_enter_stage(Stage.SEESAW)
+
+
+func _step_player_pour(dt: float, raft_dy: float) -> void:
+	if fallen_dead:
+		pvy -= GRAVITY * dt
+		px += pvx * dt
+		py += pvy * dt
+		return
+
+	var mv := _get_move_x()
+	if mv != 0.0:
+		facing = 1 if mv > 0.0 else -1
+	pvx = mv * WALK_SPEED - sin(world_angle) * 2.0
+
+	coyote_t = 0.11 if on_ground else maxf(coyote_t - dt, 0.0)
+	jump_buf = maxf(jump_buf - dt, 0.0)
+	if jump_buf > 0.0 and coyote_t > 0.0:
+		pvy = JUMP_VEL
+		on_ground = false
+		coyote_t = 0.0
+		jump_buf = 0.0
+
+	pvy -= GRAVITY * dt
+	var nx := clampf(px + pvx * dt, -10.6, 9.9)
+	var ny := py + pvy * dt
+
+	# Pit & cliff walls
+	if nx < -8.2 and py < 3.0 and py > 0.1 and px >= -8.2:
+		nx = -8.2
+	if nx < -7.8 and py < -0.1 and px >= -7.8:
+		nx = -7.8
+	if nx > -4.6 and py < -0.1 and px <= -4.6:
+		nx = -4.6
+	if not gate_open and nx > 5.2 and px <= 5.2 and py < 1.8:
+		nx = 5.2
+
+	var floor_y := -99.0
+	if nx >= -11.0 and nx <= -8.2 and py >= 2.8:
+		floor_y = 3.2
+	elif nx >= -11.0 and nx <= -7.8:
+		floor_y = 0.0
+	elif nx > -7.8 and nx < -4.6:
+		if nx >= -7.45 and nx <= -4.95 and py >= raft_y + 0.02:
+			floor_y = raft_y + 0.14
+		else:
+			floor_y = -2.2
+	elif nx >= -4.6 and nx <= 10.6:
+		if nx > -3.1 and nx < -1.9 and not crack_plugged:
+			floor_y = -99.0
+		elif crack_plugged and nx >= -3.1 and nx <= -1.9:
+			floor_y = 0.3
+		else:
+			floor_y = 0.0
+
+	if not crack_plugged and absf(nx - crate_x) < 0.72 and py >= 0.9:
+		floor_y = 1.2
+
+	px = nx
+	if ny <= floor_y and pvy <= 0.0 and floor_y > -50.0:
+		py = floor_y
+		pvy = 0.0
+		on_ground = true
+		if absf(floor_y - (raft_y + 0.14)) < 0.01:
+			py += raft_dy
+	else:
+		py = ny
+		on_ground = false
+
+	if py < -6.5:
+		fallen_dead = true
+		_show_status("Fell into space! Press R to retry.", 99.0)
+
+
+func _update_seesaw(dt: float) -> void:
+	_step_seesaw_player(dt, true)
+	seesaw_crate_mesh.position.x = seesaw_crate_x
+
+	var left_t := 4.0 * (-seesaw_crate_x)
+	var right_t := 1.0 * maxf(px, 0.0)
+	var net := right_t - (left_t + 1.0 * maxf(-px, 0.0))
+
+	lbl_balance.text = "Left: 4 × %.1fm = %.1f   |   Right: 1 × %.1fm = %.1f" % [
+		-seesaw_crate_x, left_t, maxf(px, 0.0), right_t
+	]
+
+	if not tipping_lost:
+		if net <= 0.35:
+			var norm := clampf(-net / 8.0, 0.0, 1.0)
+			target_world_angle = deg_to_rad(6.5 * norm)
+		else:
+			tipping_lost = true
+			target_world_angle = deg_to_rad(-30.0)
+			_show_status("Right side tipped! Push crate left >= 3.0m. [R]", 99.0)
+
+	world_angle = lerpf(world_angle, target_world_angle, 1.0 - exp(-5.0 * dt))
+
+	if not tipping_lost and not fallen_dead and absf(px - SEESAW_DOOR_X) < 0.8 and absf(py) < 1.0:
+		_enter_stage(Stage.TORTOISE)
+
+
+func _update_tortoise(dt: float) -> void:
+	_step_seesaw_player(dt, false)
+
+	if px > 0.4 and not tipping_lost:
+		tortoise_started = true
+	if tortoise_started and not tipping_lost:
+		tortoise_x = maxf(tortoise_x - 0.88 * dt, -5.6)
+		tortoise_anim_t += dt * 3.0
+		tortoise_sprite.frame = 0 if int(tortoise_anim_t) % 2 == 0 else 1
+	tortoise_sprite.position.x = tortoise_x
+
+	var left_t := 4.0 * (-tortoise_x)
+	var right_t := 1.0 * maxf(px, 0.0)
+	var net := right_t - (left_t + 1.0 * maxf(-px, 0.0))
+
+	lbl_balance.text = "Tortoise: 4 × %.1fm = %.1f   |   You: 1 × %.1fm = %.1f" % [
+		-tortoise_x, left_t, maxf(px, 0.0), right_t
+	]
+
+	if not tipping_lost:
+		if net <= 0.4:
+			var norm := clampf(-net / 6.0, 0.0, 1.0)
+			target_world_angle = deg_to_rad(6.2 * norm)
+		else:
+			tipping_lost = true
+			target_world_angle = deg_to_rad(-32.0)
+			_show_status("You rushed and tipped the world! Walk slowly. [R]", 99.0)
+
+	world_angle = lerpf(world_angle, target_world_angle, 1.0 - exp(-5.2 * dt))
+
+	if not tipping_lost and not fallen_dead and absf(px - SEESAW_DOOR_X) < 0.8 and absf(py) < 1.0:
+		_enter_stage(Stage.VICTORY)
+
+
+func _step_seesaw_player(dt: float, has_crate: bool) -> void:
+	if fallen_dead:
+		pvy -= GRAVITY * dt
+		px += pvx * dt
+		py += pvy * dt
+		return
+
+	var mv := _get_move_x()
+	if mv != 0.0:
+		facing = 1 if mv > 0.0 else -1
+
+	var spd := WALK_SPEED
+	if has_crate and on_ground and absf(py) < 0.4:
+		if mv < 0.0 and px > seesaw_crate_x and px - seesaw_crate_x < 1.05:
+			spd = 3.1
+			seesaw_crate_x = maxf(seesaw_crate_x + mv * spd * dt, SEESAW_MIN_X + 0.8)
+		elif mv > 0.0 and px < seesaw_crate_x and seesaw_crate_x - px < 1.05:
+			spd = 3.1
+			seesaw_crate_x = minf(seesaw_crate_x + mv * spd * dt, -0.8)
+
+	pvx = mv * spd - sin(world_angle) * (12.0 if tipping_lost else 1.5)
+
+	coyote_t = 0.11 if on_ground else maxf(coyote_t - dt, 0.0)
+	jump_buf = maxf(jump_buf - dt, 0.0)
+	if jump_buf > 0.0 and coyote_t > 0.0 and not tipping_lost:
+		pvy = JUMP_VEL
+		on_ground = false
+		coyote_t = 0.0
+		jump_buf = 0.0
+
+	pvy -= GRAVITY * dt
+	var nx := px + pvx * dt
+	var ny := py + pvy * dt
+
+	var on_slab := nx >= SEESAW_MIN_X and nx <= SEESAW_MAX_X and not tipping_lost
+	var floor_y := 0.0 if on_slab else -99.0
+	if has_crate and absf(nx - seesaw_crate_x) < 0.72 and py >= 0.95 and not tipping_lost:
+		floor_y = 1.3
+
+	px = nx
+	if ny <= floor_y and pvy <= 0.0 and floor_y > -50.0:
+		py = floor_y
+		pvy = 0.0
+		on_ground = true
+	else:
+		py = ny
+		on_ground = false
+
+	if py < -6.5:
+		fallen_dead = true
+		if not tipping_lost:
+			_show_status("Fell off the flat earth! Press R to retry.", 99.0)
