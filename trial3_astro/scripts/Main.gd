@@ -5,7 +5,7 @@ enum Stage { POUR, SEESAW, TORTOISE, VICTORY }
 const WALK_SPEED := 7.0
 const JUMP_VEL := 9.2
 const GRAVITY := 22.0
-const SLAB_DEPTH := 2.8
+const SLAB_DEPTH := 4.4
 const PLAYER_HALF_W := 0.36
 const CRATE_HALF_W := 0.62
 
@@ -89,6 +89,8 @@ var tortoise_started := false
 var tipping_lost := false
 var rock_stop_node: Node3D
 var fulcrum_node: Node3D
+var cam_wide := false
+var cam_look := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -213,7 +215,7 @@ func _build_player() -> void:
 
 func _build_camera() -> void:
 	cam = Camera3D.new()
-	cam.fov = 44.0
+	cam.fov = 54.0
 	add_child(cam)
 
 
@@ -329,11 +331,12 @@ func _setup_stage_pour() -> void:
 	water_drained = false
 	raft_y = -2.05
 
-	# Elevated drone-view camera angle looking down over the 2.5D slab
-	cam.position = Vector3(0.0, 6.2, 15.2)
-	cam.look_at(Vector3(0.0, 0.2, -0.3), Vector3.UP)
+	# Elevated Astro-style drone camera
+	cam.position = Vector3(px * 0.72, 3.8, 7.6)
+	cam_look = Vector3(px * 0.72, 0.7, -0.6)
+	cam.look_at(cam_look, Vector3.UP)
 	lbl_title.text = "1. Pour the World"
-	lbl_hint.text = "Move: A/D or Arrows (Mirrored!)   •   Jump: Space / W   •   Action (Gong / Shoot): E or Click   •   Reset: R"
+	lbl_hint.text = "Move: A/D (Mirrored)  •  Jump: Space  •  Action: E/Click  •  Cam: C  •  Reset: R"
 
 	_add_slab_block(-11.4, -8.8, 3.2, 4.3)
 	_add_slab_block(-8.8, -5.4, -2.2, 0.9)
@@ -446,11 +449,11 @@ func _setup_stage_seesaw() -> void:
 	target_world_angle = deg_to_rad(6.5)
 	world_angle = target_world_angle
 
-	# Drone-view camera
-	cam.position = Vector3(3.2, 6.4, 16.4)
-	cam.look_at(Vector3(3.2, 0.2, -0.3), Vector3.UP)
+	cam.position = Vector3(px * 0.72, 3.8, 7.6)
+	cam_look = Vector3(px * 0.72, 0.7, -0.6)
+	cam.look_at(cam_look, Vector3.UP)
 	lbl_title.text = "2. Weight × Distance"
-	lbl_hint.text = "Move: A/D or Arrows   •   Jump: Space / W   •   Hold E/Click: Grab Box   •   Reset: R"
+	lbl_hint.text = "Move: A/D (Mirrored)  •  Jump: Space  •  Grab Box: E/Click  •  Cam: C  •  Reset: R"
 
 	_add_slab_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.85)
 
@@ -481,11 +484,11 @@ func _setup_stage_tortoise() -> void:
 	target_world_angle = deg_to_rad(6.5)
 	world_angle = target_world_angle
 
-	# Drone-view camera
-	cam.position = Vector3(3.2, 6.4, 16.4)
-	cam.look_at(Vector3(3.2, 0.2, -0.3), Vector3.UP)
+	cam.position = Vector3(px * 0.72, 3.8, 7.6)
+	cam_look = Vector3(px * 0.72, 0.7, -0.6)
+	cam.look_at(cam_look, Vector3.UP)
 	lbl_title.text = "3. Walking Counterweight"
-	lbl_hint.text = "Move: A/D or Arrows   •   Jump: Space / W   •   Pace with the tortoise (~4s)!   •   Reset: R"
+	lbl_hint.text = "Move: A/D (Mirrored)  •  Jump: Space  •  Pace w/ tortoise!  •  Cam: C  •  Reset: R"
 
 	_add_slab_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.85)
 
@@ -542,6 +545,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				jump_buf = 0.12
 			KEY_E:
 				_trigger_action()
+			KEY_C:
+				cam_wide = not cam_wide
 
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_trigger_action()
@@ -636,6 +641,24 @@ func _process(delta: float) -> void:
 	player_node.update_life(dt, pvx, spd_ratio, on_ground)
 	if on_ground and spd_ratio > 0.3 and randf() < 0.14:
 		_spawn_dust()
+
+	_update_drone_camera(dt)
+
+
+func _update_drone_camera(dt: float) -> void:
+	var target_pos: Vector3
+	var target_look: Vector3
+	if cam_wide or stage == Stage.VICTORY:
+		var cx := 0.0 if (stage == Stage.POUR or stage == Stage.VICTORY) else 3.2
+		target_pos = Vector3(cx, 6.4, 15.8)
+		target_look = Vector3(cx, 0.2, -0.3)
+	else:
+		# Astro-style elevated drone follow camera: keeps character crisp & close!
+		target_pos = Vector3(px * 0.85, maxf(py * 0.45, -0.4) + 3.8, 7.6)
+		target_look = Vector3(px * 0.85, maxf(py * 0.45, -0.4) + 0.75, -0.6)
+	cam.position = cam.position.lerp(target_pos, 1.0 - exp(-6.0 * dt))
+	cam_look = cam_look.lerp(target_look, 1.0 - exp(-7.0 * dt))
+	cam.look_at(cam_look, Vector3.UP)
 
 
 func _update_dust(dt: float) -> void:
