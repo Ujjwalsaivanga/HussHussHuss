@@ -33,6 +33,7 @@ var lbl_stages: Label
 var lbl_balance: Label
 var lbl_status: Label
 var lbl_hint: Label
+var lbl_context: Label3D
 
 var stage: int = Stage.POUR
 var world_angle := 0.0
@@ -82,6 +83,8 @@ const SEESAW_MAX_X := 13.2
 const SEESAW_DOOR_X := 12.0
 var seesaw_crate_mesh: MeshInstance3D
 var seesaw_crate_x := -1.6
+var grabbing_crate := false
+var grab_side := 1.0
 var tortoise_sprite: Sprite3D
 var tortoise_x := -1.0
 var tortoise_anim_t := 0.0
@@ -201,6 +204,16 @@ func _build_player() -> void:
 	player_sprite.position.y = 12.0 * player_sprite.pixel_size
 	player_node.add_child(player_sprite)
 
+	lbl_context = Label3D.new()
+	lbl_context.pixel_size = 0.012
+	lbl_context.font_size = 28
+	lbl_context.outline_size = 6
+	lbl_context.modulate = Color("#ffe599")
+	lbl_context.position = Vector3(0.0, 2.05, 0.1)
+	lbl_context.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl_context.text = ""
+	player_node.add_child(lbl_context)
+
 
 func _build_camera() -> void:
 	cam = Camera3D.new()
@@ -318,7 +331,7 @@ func _setup_stage_pour() -> void:
 	cam.position = Vector3(0.0, 4.4, 15.8)
 	cam.look_at(Vector3(0.0, 0.4, 0.0), Vector3.UP)
 	lbl_title.text = "1. Pour the World"
-	lbl_hint.text = "Move: A/D or Arrows (Mirrored!)  •  Space: Jump  •  E: Gong  •  F/Click: Shoot  •  R: Reset"
+	lbl_hint.text = "Move: A/D or Arrows   •   Jump: Space / W   •   Action (Gong / Shoot): E or Click   •   Reset: R"
 
 	# High exit cliff on far left (-11.4..-8.8, top at y = 3.2)
 	_add_slab_block(-11.4, -8.8, 3.2, 4.3)
@@ -442,13 +455,14 @@ func _setup_stage_seesaw() -> void:
 	py = 0.0
 	facing = -1
 	seesaw_crate_x = -1.6
+	grabbing_crate = false
 	target_world_angle = deg_to_rad(6.5)
 	world_angle = target_world_angle
 
 	cam.position = Vector3(3.2, 4.4, 16.8)
 	cam.look_at(Vector3(3.2, 0.3, 0.0), Vector3.UP)
 	lbl_title.text = "2. Weight × Distance"
-	lbl_hint.text = "Push crate left so 4 × crate_dist >= 1 × 12m (Mirrored A/D!)  •  R: Reset"
+	lbl_hint.text = "Move: A/D or Arrows   •   Jump: Space / W   •   Hold E: Grab/Pull Crate   •   Reset: R"
 
 	_add_slab_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.85)
 
@@ -483,7 +497,7 @@ func _setup_stage_tortoise() -> void:
 	cam.position = Vector3(3.2, 4.4, 16.8)
 	cam.look_at(Vector3(3.2, 0.3, 0.0), Vector3.UP)
 	lbl_title.text = "3. Walking Counterweight"
-	lbl_hint.text = "Tortoise weighs 4 & walks slowly. Don't rush! (Mirrored A/D!)  •  R: Reset"
+	lbl_hint.text = "Move: A/D or Arrows   •   Jump: Space / W   •   Pace with the tortoise!   •   Reset: R"
 
 	_add_slab_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.85)
 
@@ -539,19 +553,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_SPACE, KEY_W, KEY_UP:
 				jump_buf = 0.12
 			KEY_E:
-				_trigger_interact()
-			KEY_F:
-				if stage == Stage.POUR:
-					_shoot_stone_auto()
+				_trigger_action()
 
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if stage == Stage.POUR and not fallen_dead:
-			_shoot_stone_auto()
+		_trigger_action()
 
 
-func _trigger_interact() -> void:
+func _trigger_action() -> void:
 	if stage == Stage.POUR and not fallen_dead:
-		if absf(px - (-4.2)) < 1.6 and absf(py) < 1.2 and not gong_struck:
+		if absf(px - (-4.2)) < 1.8 and absf(py) < 1.3 and not gong_struck:
 			gong_struck = true
 			gong_ring_t = 1.0
 			target_world_angle = deg_to_rad(8.5)
@@ -611,6 +621,8 @@ func _process(delta: float) -> void:
 		_update_seesaw(dt)
 	elif stage == Stage.TORTOISE:
 		_update_tortoise(dt)
+
+	_update_context_prompt()
 
 	world_pivot.rotation.z = world_angle
 	player_node.position = Vector3(px, py, 0.25)
@@ -868,11 +880,22 @@ func _step_seesaw_player(dt: float, has_crate: bool) -> void:
 	if mv != 0.0:
 		facing = 1 if mv > 0.0 else -1
 
-	pvx = mv * WALK_SPEED - sin(world_angle) * (12.0 if tipping_lost else 1.5)
+	var holding_action: bool = Input.is_key_pressed(KEY_E) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var sep: float = CRATE_HALF_W + PLAYER_HALF_W
+
+	if has_crate and not tipping_lost and on_ground and py < 0.4 and holding_action and absf(px - seesaw_crate_x) <= sep + 0.35:
+		if not grabbing_crate:
+			grabbing_crate = true
+			grab_side = 1.0 if px >= seesaw_crate_x else -1.0
+	else:
+		grabbing_crate = false
+
+	var spd: float = 3.4 if grabbing_crate else WALK_SPEED
+	pvx = mv * spd - sin(world_angle) * (12.0 if tipping_lost else 1.5)
 
 	coyote_t = 0.11 if on_ground else maxf(coyote_t - dt, 0.0)
 	jump_buf = maxf(jump_buf - dt, 0.0)
-	if jump_buf > 0.0 and coyote_t > 0.0 and not tipping_lost:
+	if jump_buf > 0.0 and coyote_t > 0.0 and not tipping_lost and not grabbing_crate:
 		pvy = JUMP_VEL
 		on_ground = false
 		coyote_t = 0.0
@@ -882,19 +905,18 @@ func _step_seesaw_player(dt: float, has_crate: bool) -> void:
 	var nx := px + pvx * dt
 	var ny := py + pvy * dt
 
-	# Solid pushable crate collision (push left OR right, never ghost through!)
-	if has_crate and not tipping_lost and py < 1.1:
-		var sep: float = CRATE_HALF_W + PLAYER_HALF_W
+	if grabbing_crate:
+		var target_crate_x: float = clampf(nx - grab_side * sep, SEESAW_MIN_X + 0.8, -0.8)
+		seesaw_crate_x = target_crate_x
+		nx = seesaw_crate_x + grab_side * sep
+	elif has_crate and not tipping_lost and py < 1.1:
+		# Solid pushable crate collision (push left OR right smoothly)
 		if absf(nx - seesaw_crate_x) < sep:
 			if px >= seesaw_crate_x:
-				# Player pushing from the right side toward left
-				var push_x: float = maxf(nx - sep, SEESAW_MIN_X + 0.8)
-				seesaw_crate_x = lerpf(seesaw_crate_x, push_x, 0.55)
+				seesaw_crate_x = clampf(nx - sep, SEESAW_MIN_X + 0.8, -0.8)
 				nx = seesaw_crate_x + sep
 			else:
-				# Player pushing from the left side toward right
-				var push_r: float = minf(nx + sep, -0.8)
-				seesaw_crate_x = lerpf(seesaw_crate_x, push_r, 0.55)
+				seesaw_crate_x = clampf(nx + sep, SEESAW_MIN_X + 0.8, -0.8)
 				nx = seesaw_crate_x - sep
 
 	var on_slab := nx >= SEESAW_MIN_X and nx <= SEESAW_MAX_X and not tipping_lost
@@ -915,3 +937,25 @@ func _step_seesaw_player(dt: float, has_crate: bool) -> void:
 		fallen_dead = true
 		if not tipping_lost:
 			_show_status("Fell off the flat earth! Press R to retry.", 99.0)
+
+
+func _update_context_prompt() -> void:
+	if fallen_dead or tipping_lost or stage == Stage.VICTORY:
+		lbl_context.text = ""
+		return
+	if stage == Stage.POUR:
+		if not gong_struck and absf(px - (-4.2)) < 1.8 and absf(py) < 1.3:
+			lbl_context.text = "[E / Click] Strike Gong"
+		elif not gate_open and px > -8.6 and px < -5.5 and py < 0.0:
+			lbl_context.text = "[E / Click] Shoot Gate"
+		else:
+			lbl_context.text = ""
+	elif stage == Stage.SEESAW:
+		if grabbing_crate:
+			lbl_context.text = "Grabbing Box"
+		elif absf(px - seesaw_crate_x) <= CRATE_HALF_W + PLAYER_HALF_W + 0.35 and py < 0.4:
+			lbl_context.text = "Push / Hold [E] Grab"
+		else:
+			lbl_context.text = ""
+	else:
+		lbl_context.text = ""
