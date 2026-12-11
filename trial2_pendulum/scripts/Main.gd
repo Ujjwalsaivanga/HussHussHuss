@@ -6,6 +6,8 @@ const WALK_SPEED := 6.0
 const JUMP_VEL := 9.2
 const GRAVITY := 22.0
 const SLAB_DEPTH := 2.6
+const PLAYER_HALF_W := 0.35
+const CRATE_HALF_W := 0.62
 
 var tex_player: Texture2D = preload("res://assets/sprites/player.png")
 var tex_crate: Texture2D = preload("res://assets/sprites/crate.png")
@@ -56,7 +58,7 @@ var gong_struck := false
 var gong_ring_t := 0.0
 var gong_ring_mesh: MeshInstance3D
 var crate_mesh: MeshInstance3D
-var crate_x := 3.5
+var crate_x := 3.2
 var crate_y := 0.62
 var crate_vx := 0.0
 var crack_plugged := false
@@ -72,7 +74,7 @@ var pit_water_h := 0.0
 var water_drained := false
 var raft_mesh: MeshInstance3D
 var raft_y := -2.05
-var stones: Array = []
+var stones: Array[Dictionary] = []
 
 # Stage 2 & 3: Seesaw & Tortoise nodes & state
 const SEESAW_MIN_X := -6.5
@@ -134,7 +136,6 @@ func _setup_env_and_lights() -> void:
 
 
 func _build_cosmos_and_base() -> void:
-	# Starfield around the 2.5D flat-earth slabs
 	var star_mesh := MultiMeshInstance3D.new()
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -157,7 +158,7 @@ func _build_cosmos_and_base() -> void:
 	world_base = Node3D.new()
 	add_child(world_base)
 
-	# Stationary Stone Fulcrum (▲) at x = 0, tip touching y = -0.75
+	# Stationary Stone Fulcrum (▲) at x = 0
 	fulcrum_node = Node3D.new()
 	var fmesh := MeshInstance3D.new()
 	var prism := PrismMesh.new()
@@ -243,7 +244,6 @@ func _add_slab_block(x0: float, x1: float, y_top: float, height: float) -> void:
 	var w: float = x1 - x0
 	var cx: float = (x0 + x1) * 0.5
 
-	# Soil body
 	var soil := MeshInstance3D.new()
 	var sbox := BoxMesh.new()
 	sbox.size = Vector3(w, height, SLAB_DEPTH)
@@ -252,7 +252,6 @@ func _add_slab_block(x0: float, x1: float, y_top: float, height: float) -> void:
 	soil.position = Vector3(cx, y_top - height * 0.5, 0.0)
 	stage_root.add_child(soil)
 
-	# Grass top cap
 	var grass := MeshInstance3D.new()
 	var gbox := BoxMesh.new()
 	gbox.size = Vector3(w + 0.04, 0.16, SLAB_DEPTH + 0.04)
@@ -300,13 +299,13 @@ func _enter_stage(new_stage: int) -> void:
 func _setup_stage_pour() -> void:
 	fulcrum_node.visible = true
 	rock_stop_node.visible = false
-	px = -0.6
+	px = -3.4
 	py = 0.0
 	facing = -1
 	gong_struck = false
 	gong_ring_t = 0.0
-	crate_x = 3.4
-	crate_y = 0.6
+	crate_x = 3.2
+	crate_y = 0.62
 	crate_vx = 0.0
 	crack_plugged = false
 	gate_open = false
@@ -319,18 +318,18 @@ func _setup_stage_pour() -> void:
 	cam.position = Vector3(0.0, 4.4, 15.8)
 	cam.look_at(Vector3(0.0, 0.4, 0.0), Vector3.UP)
 	lbl_title.text = "1. Pour the World"
-	lbl_hint.text = "A/D: Move  •  Space: Jump  •  E: Strike Left Gong  •  F / Click: Shoot Stone  •  R: Reset"
+	lbl_hint.text = "Move: A/D or Arrows (Mirrored!)  •  Space: Jump  •  E: Gong  •  F/Click: Shoot  •  R: Reset"
 
-	# Left gong terrace (-11.0..-7.8) & high exit cliff (-11.0..-8.2, y = 3.2)
-	_add_slab_block(-11.0, -7.8, 0.0, 1.1)
-	_add_slab_block(-11.0, -8.2, 3.2, 3.2)
-	# Pit floor (-7.8..-4.6, y = -2.2)
-	_add_slab_block(-7.8, -4.6, -2.2, 0.9)
-	# Deck left of crack (-4.6..-3.2) & right of crack (-1.8..10.6)
-	_add_slab_block(-4.6, -3.2, 0.0, 1.1)
-	_add_slab_block(-1.8, 10.6, 0.0, 1.1)
+	# High exit cliff on far left (-11.4..-8.8, top at y = 3.2)
+	_add_slab_block(-11.4, -8.8, 3.2, 4.3)
+	# Pit floor (-8.8..-5.4, y = -2.2)
+	_add_slab_block(-8.8, -5.4, -2.2, 0.9)
+	# Deck between pit and crack (-5.4..-2.4, y = 0.0) -> Gong stands openly at x = -4.2!
+	_add_slab_block(-5.4, -2.4, 0.0, 1.1)
+	# Deck right of crack (-1.1..10.6, y = 0.0)
+	_add_slab_block(-1.1, 10.6, 0.0, 1.1)
 
-	# Basin back wall (x = 10.2)
+	# Basin back wall (x = 10.35)
 	var bwall := MeshInstance3D.new()
 	var bwbox := BoxMesh.new()
 	bwbox.size = Vector3(0.5, 1.9, SLAB_DEPTH)
@@ -357,7 +356,7 @@ func _setup_stage_pour() -> void:
 	gate_mesh.position = Vector3(5.6, 0.875, 0.0)
 	stage_root.add_child(gate_mesh)
 
-	# Flowing water stream & crack drain (initially hidden)
+	# Flowing water stream & crack drain
 	stream_mesh = MeshInstance3D.new()
 	stream_mesh.mesh = BoxMesh.new()
 	stream_mesh.material_override = _pixel_mat(tex_water, Vector3(4, 1, 1), Color.WHITE, true)
@@ -369,45 +368,45 @@ func _setup_stage_pour() -> void:
 	dm.size = Vector3(0.8, 4.5, 1.4)
 	drain_mesh.mesh = dm
 	drain_mesh.material_override = _pixel_mat(tex_water, Vector3(1, 3, 1), Color.WHITE, true)
-	drain_mesh.position = Vector3(-2.5, -2.25, 0.0)
+	drain_mesh.position = Vector3(-1.75, -2.25, 0.0)
 	drain_mesh.visible = false
 	stage_root.add_child(drain_mesh)
 
-	# Pit rising water
+	# Pit rising water (-8.8..-5.4 -> center -7.1, width 3.36)
 	pit_water_mesh = MeshInstance3D.new()
 	var pwm := BoxMesh.new()
-	pwm.size = Vector3(3.16, 1.0, SLAB_DEPTH - 0.15)
+	pwm.size = Vector3(3.36, 1.0, SLAB_DEPTH - 0.15)
 	pit_water_mesh.mesh = pwm
 	pit_water_mesh.material_override = _pixel_mat(tex_water, Vector3(2.5, 2, 1), Color.WHITE, true)
 	pit_water_mesh.visible = false
 	stage_root.add_child(pit_water_mesh)
 
-	# Wooden Raft inside pit
+	# Wooden Raft inside pit at x = -7.1
 	raft_mesh = MeshInstance3D.new()
 	var rm := BoxMesh.new()
-	rm.size = Vector3(2.3, 0.28, 1.9)
+	rm.size = Vector3(2.5, 0.28, 1.9)
 	raft_mesh.mesh = rm
 	raft_mesh.material_override = _pixel_mat(tex_plank, Vector3(2, 1, 1))
-	raft_mesh.position = Vector3(-6.2, raft_y, 0.0)
+	raft_mesh.position = Vector3(-7.1, raft_y, 0.0)
 	stage_root.add_child(raft_mesh)
 
 	# Sliding 3D Crate
 	crate_mesh = MeshInstance3D.new()
 	var cm := BoxMesh.new()
-	cm.size = Vector3(1.2, 1.2, 1.2)
+	cm.size = Vector3(1.24, 1.24, 1.24)
 	crate_mesh.mesh = cm
 	crate_mesh.material_override = _pixel_mat(tex_crate)
 	crate_mesh.position = Vector3(crate_x, crate_y, 0.0)
 	stage_root.add_child(crate_mesh)
 
-	# Left Gong sprite
+	# Left Gong standing openly at x = -4.2, y = 0
 	var gong_sp := Sprite3D.new()
 	gong_sp.texture = tex_gong
 	gong_sp.pixel_size = 0.062
 	gong_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	gong_sp.shaded = true
 	gong_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
-	gong_sp.position = Vector3(-9.4, 16.0 * gong_sp.pixel_size, 0.55)
+	gong_sp.position = Vector3(-4.2, 16.0 * gong_sp.pixel_size, -0.35)
 	stage_root.add_child(gong_sp)
 
 	# Gong shockwave ring
@@ -422,17 +421,17 @@ func _setup_stage_pour() -> void:
 	ring_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	gong_ring_mesh.material_override = ring_mat
 	gong_ring_mesh.rotation.x = PI * 0.5
-	gong_ring_mesh.position = Vector3(-9.4, 1.0, 0.55)
+	gong_ring_mesh.position = Vector3(-4.2, 1.0, -0.35)
 	gong_ring_mesh.visible = false
 	stage_root.add_child(gong_ring_mesh)
 
-	# Exit Door on high cliff
+	# Exit Door on high cliff at x = -10.1, y = 3.2
 	var door_sp := Sprite3D.new()
 	door_sp.texture = tex_door
 	door_sp.pixel_size = 0.062
 	door_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	door_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
-	door_sp.position = Vector3(-9.6, 3.2 + 18.0 * door_sp.pixel_size, -0.3)
+	door_sp.position = Vector3(-10.1, 3.2 + 18.0 * door_sp.pixel_size, -0.3)
 	stage_root.add_child(door_sp)
 
 
@@ -441,28 +440,26 @@ func _setup_stage_seesaw() -> void:
 	rock_stop_node.visible = true
 	px = 1.2
 	py = 0.0
-	facing = 1
+	facing = -1
 	seesaw_crate_x = -1.6
-	target_world_angle = deg_to_rad(6.5) # left down resting on rock stop
+	target_world_angle = deg_to_rad(6.5)
 	world_angle = target_world_angle
 
 	cam.position = Vector3(3.2, 4.4, 16.8)
 	cam.look_at(Vector3(3.2, 0.3, 0.0), Vector3.UP)
 	lbl_title.text = "2. Weight × Distance"
-	lbl_hint.text = "Push crate left so 4 × crate_dist >= 1 × 12m  •  R: Reset"
+	lbl_hint.text = "Push crate left so 4 × crate_dist >= 1 × 12m (Mirrored A/D!)  •  R: Reset"
 
 	_add_slab_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.85)
 
-	# Heavy 4-unit crate
 	seesaw_crate_mesh = MeshInstance3D.new()
 	var cm := BoxMesh.new()
-	cm.size = Vector3(1.3, 1.3, 1.3)
+	cm.size = Vector3(1.24, 1.24, 1.24)
 	seesaw_crate_mesh.mesh = cm
 	seesaw_crate_mesh.material_override = _pixel_mat(tex_crate)
-	seesaw_crate_mesh.position = Vector3(seesaw_crate_x, 0.65, 0.0)
+	seesaw_crate_mesh.position = Vector3(seesaw_crate_x, 0.62, 0.0)
 	stage_root.add_child(seesaw_crate_mesh)
 
-	# Exit door at +12m
 	var door_sp := Sprite3D.new()
 	door_sp.texture = tex_door
 	door_sp.pixel_size = 0.065
@@ -486,7 +483,7 @@ func _setup_stage_tortoise() -> void:
 	cam.position = Vector3(3.2, 4.4, 16.8)
 	cam.look_at(Vector3(3.2, 0.3, 0.0), Vector3.UP)
 	lbl_title.text = "3. Walking Counterweight"
-	lbl_hint.text = "Tortoise weighs 4 but walks slowly. Don't rush ahead!  •  R: Reset"
+	lbl_hint.text = "Tortoise weighs 4 & walks slowly. Don't rush! (Mirrored A/D!)  •  R: Reset"
 
 	_add_slab_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.85)
 
@@ -554,10 +551,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _trigger_interact() -> void:
 	if stage == Stage.POUR and not fallen_dead:
-		if absf(px - (-9.4)) < 1.8 and absf(py) < 1.2 and not gong_struck:
+		if absf(px - (-4.2)) < 1.6 and absf(py) < 1.2 and not gong_struck:
 			gong_struck = true
 			gong_ring_t = 1.0
-			target_world_angle = deg_to_rad(8.5) # +Z rotates left side DOWN
+			target_world_angle = deg_to_rad(8.5)
 			shake_t = 0.25
 			_show_status("Gong struck! World leans left!", 2.0)
 		else:
@@ -628,9 +625,11 @@ func _process(delta: float) -> void:
 
 
 func _get_move_x() -> float:
+	# Mirrored left-right controls (same as trial1!):
+	# D / Right -> moves LEFT (-1.0), A / Left -> moves RIGHT (+1.0)
 	var r := 1.0 if (Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) else 0.0
 	var l := 1.0 if (Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)) else 0.0
-	return r - l
+	return (r - l) * -1.0
 
 
 func _update_pour(dt: float) -> void:
@@ -642,14 +641,14 @@ func _update_pour(dt: float) -> void:
 
 	world_angle = lerpf(world_angle, target_world_angle, 1.0 - exp(-5.0 * dt))
 
-	# Slide crate when world leans left (+angle)
+	# Slide crate when gong tilts world left (+angle)
 	if gong_struck and not crack_plugged:
-		crate_vx -= sin(world_angle) * 14.0 * dt
+		crate_vx -= sin(world_angle) * 16.0 * dt
 		crate_vx *= 0.96
 		crate_x += crate_vx * dt
-		if crate_x <= -2.5:
-			crate_x = -2.5
-			crate_y = -0.3
+		if crate_x <= -1.75:
+			crate_x = -1.75
+			crate_y = -0.32
 			crate_vx = 0.0
 			crack_plugged = true
 			target_world_angle = deg_to_rad(3.2)
@@ -658,20 +657,22 @@ func _update_pour(dt: float) -> void:
 	crate_mesh.position = Vector3(crate_x, crate_y, 0.0)
 
 	# Stone projectiles
-	var keep: Array = []
+	var keep: Array[Dictionary] = []
 	for st: Dictionary in stones:
-		st["vy"] -= 12.0 * dt
-		st["x"] += st["vx"] * dt
-		st["y"] += st["vy"] * dt
+		st["vy"] = float(st["vy"]) - 12.0 * dt
+		st["x"] = float(st["x"]) + float(st["vx"]) * dt
+		st["y"] = float(st["y"]) + float(st["vy"]) * dt
+		var sx: float = st["x"]
+		var sy: float = st["y"]
 		var sp: Sprite3D = st["node"]
-		sp.position = Vector3(st["x"], st["y"], 0.25)
-		if not gate_open and absf(st["x"] - 5.6) < 0.65 and st["y"] >= 0.0 and st["y"] <= 2.1:
+		sp.position = Vector3(sx, sy, 0.25)
+		if not gate_open and absf(sx - 5.6) < 0.65 and sy >= 0.0 and sy <= 2.1:
 			gate_open = true
 			gate_mesh.visible = false
 			shake_t = 0.2
 			sp.queue_free()
 			continue
-		if st["x"] > -13.0 and st["x"] < 13.0 and st["y"] > -7.0:
+		if sx > -13.0 and sx < 13.0 and sy > -7.0:
 			keep.append(st)
 		else:
 			sp.queue_free()
@@ -684,7 +685,7 @@ func _update_pour(dt: float) -> void:
 		basin_water_mesh.position.y = 0.8 * basin_water_level
 		basin_water_mesh.visible = basin_water_level > 0.02
 
-		var stop_x: float = -2.5 if not crack_plugged else -4.6
+		var stop_x: float = -1.75 if not crack_plugged else -5.4
 		if water_flow_x > stop_x:
 			water_flow_x = maxf(water_flow_x - 8.2 * dt, stop_x)
 		else:
@@ -694,10 +695,10 @@ func _update_pour(dt: float) -> void:
 					water_drained = true
 					_show_status("Water drained through the crack! Plug first. [R]", 99.0)
 			else:
-				pit_water_h = minf(pit_water_h + 1.45 * dt, 3.55)
+				pit_water_h = minf(pit_water_h + 1.55 * dt, 4.05)
 				pit_water_mesh.visible = pit_water_h > 0.05
 				pit_water_mesh.scale.y = pit_water_h
-				pit_water_mesh.position = Vector3(-6.2, -2.2 + pit_water_h * 0.5, 0.0)
+				pit_water_mesh.position = Vector3(-7.1, -2.2 + pit_water_h * 0.5, 0.0)
 
 		var sw: float = 5.8 - water_flow_x
 		if sw > 0.05 and basin_water_level > 0.02:
@@ -707,7 +708,7 @@ func _update_pour(dt: float) -> void:
 		else:
 			stream_mesh.visible = false
 
-	var target_raft_y: float = maxf(-2.05, -2.2 + pit_water_h - 0.15)
+	var target_raft_y: float = maxf(-2.05, -2.2 + pit_water_h - 0.12)
 	var old_raft_y := raft_y
 	raft_y = lerpf(raft_y, target_raft_y, 1.0 - exp(-8.0 * dt))
 	raft_mesh.position.y = raft_y
@@ -715,7 +716,7 @@ func _update_pour(dt: float) -> void:
 
 	_step_player_pour(dt, raft_dy)
 
-	if not fallen_dead and absf(px - (-9.6)) < 0.95 and absf(py - 3.2) < 1.2:
+	if not fallen_dead and absf(px - (-10.1)) < 1.0 and absf(py - 3.2) < 1.2:
 		_enter_stage(Stage.SEESAW)
 
 
@@ -740,39 +741,44 @@ func _step_player_pour(dt: float, raft_dy: float) -> void:
 		jump_buf = 0.0
 
 	pvy -= GRAVITY * dt
-	var nx := clampf(px + pvx * dt, -10.6, 9.9)
+	var nx := clampf(px + pvx * dt, -11.0, 9.9)
 	var ny := py + pvy * dt
 
-	# Pit & cliff walls
-	if nx < -8.2 and py < 3.0 and py > 0.1 and px >= -8.2:
-		nx = -8.2
-	if nx < -7.8 and py < -0.1 and px >= -7.8:
-		nx = -7.8
-	if nx > -4.6 and py < -0.1 and px <= -4.6:
-		nx = -4.6
+	# Solid cliff & pit walls
+	if nx < -8.8 + PLAYER_HALF_W and py < 2.95 and px >= -8.8 + PLAYER_HALF_W:
+		nx = -8.8 + PLAYER_HALF_W
+	if nx > -5.4 - PLAYER_HALF_W and py < -0.15 and px <= -5.4 - PLAYER_HALF_W:
+		nx = -5.4 - PLAYER_HALF_W
 	if not gate_open and nx > 5.2 and px <= 5.2 and py < 1.8:
 		nx = 5.2
 
+	# Solid crate side collision when crate is on deck
+	if not crack_plugged and py < 1.05:
+		var sep: float = CRATE_HALF_W + PLAYER_HALF_W
+		if absf(nx - crate_x) < sep:
+			if px >= crate_x:
+				nx = crate_x + sep
+			else:
+				nx = crate_x - sep
+
 	var floor_y := -99.0
-	if nx >= -11.0 and nx <= -8.2 and py >= 2.8:
+	if nx >= -11.4 and nx <= -8.8 and py >= 2.8:
 		floor_y = 3.2
-	elif nx >= -11.0 and nx <= -7.8:
-		floor_y = 0.0
-	elif nx > -7.8 and nx < -4.6:
-		if nx >= -7.45 and nx <= -4.95 and py >= raft_y + 0.02:
+	elif nx > -8.8 and nx < -5.4:
+		if nx >= -8.35 and nx <= -5.85 and py >= raft_y + 0.02:
 			floor_y = raft_y + 0.14
 		else:
 			floor_y = -2.2
-	elif nx >= -4.6 and nx <= 10.6:
-		if nx > -3.1 and nx < -1.9 and not crack_plugged:
+	elif nx >= -5.4 and nx <= 10.6:
+		if nx > -2.35 and nx < -1.15 and not crack_plugged:
 			floor_y = -99.0
-		elif crack_plugged and nx >= -3.1 and nx <= -1.9:
+		elif crack_plugged and nx >= -2.35 and nx <= -1.15:
 			floor_y = 0.3
 		else:
 			floor_y = 0.0
 
-	if not crack_plugged and absf(nx - crate_x) < 0.72 and py >= 0.9:
-		floor_y = 1.2
+	if not crack_plugged and absf(nx - crate_x) < CRATE_HALF_W + 0.15 and py >= 0.95:
+		floor_y = 1.24
 
 	px = nx
 	if ny <= floor_y and pvy <= 0.0 and floor_y > -50.0:
@@ -813,7 +819,7 @@ func _update_seesaw(dt: float) -> void:
 
 	world_angle = lerpf(world_angle, target_world_angle, 1.0 - exp(-5.0 * dt))
 
-	if not tipping_lost and not fallen_dead and absf(px - SEESAW_DOOR_X) < 0.8 and absf(py) < 1.0:
+	if not tipping_lost and not fallen_dead and absf(px - SEESAW_DOOR_X) < 0.85 and absf(py) < 1.0:
 		_enter_stage(Stage.TORTOISE)
 
 
@@ -847,7 +853,7 @@ func _update_tortoise(dt: float) -> void:
 
 	world_angle = lerpf(world_angle, target_world_angle, 1.0 - exp(-5.2 * dt))
 
-	if not tipping_lost and not fallen_dead and absf(px - SEESAW_DOOR_X) < 0.8 and absf(py) < 1.0:
+	if not tipping_lost and not fallen_dead and absf(px - SEESAW_DOOR_X) < 0.85 and absf(py) < 1.0:
 		_enter_stage(Stage.VICTORY)
 
 
@@ -862,16 +868,7 @@ func _step_seesaw_player(dt: float, has_crate: bool) -> void:
 	if mv != 0.0:
 		facing = 1 if mv > 0.0 else -1
 
-	var spd := WALK_SPEED
-	if has_crate and on_ground and absf(py) < 0.4:
-		if mv < 0.0 and px > seesaw_crate_x and px - seesaw_crate_x < 1.05:
-			spd = 3.1
-			seesaw_crate_x = maxf(seesaw_crate_x + mv * spd * dt, SEESAW_MIN_X + 0.8)
-		elif mv > 0.0 and px < seesaw_crate_x and seesaw_crate_x - px < 1.05:
-			spd = 3.1
-			seesaw_crate_x = minf(seesaw_crate_x + mv * spd * dt, -0.8)
-
-	pvx = mv * spd - sin(world_angle) * (12.0 if tipping_lost else 1.5)
+	pvx = mv * WALK_SPEED - sin(world_angle) * (12.0 if tipping_lost else 1.5)
 
 	coyote_t = 0.11 if on_ground else maxf(coyote_t - dt, 0.0)
 	jump_buf = maxf(jump_buf - dt, 0.0)
@@ -885,10 +882,25 @@ func _step_seesaw_player(dt: float, has_crate: bool) -> void:
 	var nx := px + pvx * dt
 	var ny := py + pvy * dt
 
+	# Solid pushable crate collision (push left OR right, never ghost through!)
+	if has_crate and not tipping_lost and py < 1.1:
+		var sep: float = CRATE_HALF_W + PLAYER_HALF_W
+		if absf(nx - seesaw_crate_x) < sep:
+			if px >= seesaw_crate_x:
+				# Player pushing from the right side toward left
+				var push_x: float = maxf(nx - sep, SEESAW_MIN_X + 0.8)
+				seesaw_crate_x = lerpf(seesaw_crate_x, push_x, 0.55)
+				nx = seesaw_crate_x + sep
+			else:
+				# Player pushing from the left side toward right
+				var push_r: float = minf(nx + sep, -0.8)
+				seesaw_crate_x = lerpf(seesaw_crate_x, push_r, 0.55)
+				nx = seesaw_crate_x - sep
+
 	var on_slab := nx >= SEESAW_MIN_X and nx <= SEESAW_MAX_X and not tipping_lost
 	var floor_y := 0.0 if on_slab else -99.0
-	if has_crate and absf(nx - seesaw_crate_x) < 0.72 and py >= 0.95 and not tipping_lost:
-		floor_y = 1.3
+	if has_crate and absf(nx - seesaw_crate_x) < CRATE_HALF_W + 0.15 and py >= 0.95 and not tipping_lost:
+		floor_y = 1.24
 
 	px = nx
 	if ny <= floor_y and pvy <= 0.0 and floor_y > -50.0:
