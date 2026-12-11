@@ -259,6 +259,27 @@ func _make_label(pos: Vector2, sz: Vector2, fsize: int, col: Color, parent: Node
 	return l
 
 
+func _grass_sway_mat() -> ShaderMaterial:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode cull_disabled;
+void vertex() {
+	float h = clamp(VERTEX.y + 0.12, 0.0, 0.35);
+	float wpos = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).x + (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).z;
+	VERTEX.x += sin(TIME * 2.8 + wpos * 1.6) * 0.09 * (h / 0.28);
+	VERTEX.z += cos(TIME * 2.1 + wpos * 1.3) * 0.05 * (h / 0.28);
+}
+void fragment() {
+	ALBEDO = vec3(0.32, 0.78, 0.34);
+	ROUGHNESS = 0.82;
+}
+"""
+	var sm := ShaderMaterial.new()
+	sm.shader = sh
+	return sm
+
+
 func _add_slab_block(x0: float, x1: float, y_top: float, height: float) -> void:
 	var w: float = x1 - x0
 	var cx: float = (x0 + x1) * 0.5
@@ -278,6 +299,28 @@ func _add_slab_block(x0: float, x1: float, y_top: float, height: float) -> void:
 	grass.material_override = _pixel_mat(tex_grass, Vector3(maxf(w * 0.7, 1.0), 1.5, 1.0))
 	grass.position = Vector3(cx, y_top - 0.06, 0.0)
 	stage_root.add_child(grass)
+
+	# Lively swaying 3D grass blades on top
+	if w >= 2.2 and y_top >= -0.5:
+		var blade_count: int = int(w * 8)
+		var gmm := MultiMesh.new()
+		gmm.transform_format = MultiMesh.TRANSFORM_3D
+		gmm.instance_count = blade_count
+		var blade := PrismMesh.new()
+		blade.size = Vector3(0.07, 0.25, 0.03)
+		blade.material = _grass_sway_mat()
+		gmm.mesh = blade
+		var rng := RandomNumberGenerator.new()
+		rng.seed = int(absf(cx) * 97.0) + 13
+		for i in range(blade_count):
+			var bx: float = rng.randf_range(x0 + 0.2, x1 - 0.2)
+			var bz: float = rng.randf_range(-SLAB_DEPTH * 0.44, -SLAB_DEPTH * 0.12)
+			var b := Basis().rotated(Vector3.UP, rng.randf_range(0.0, TAU))
+			b = b.scaled(Vector3(1.0, rng.randf_range(0.75, 1.35), 1.0))
+			gmm.set_instance_transform(i, Transform3D(b, Vector3(bx, y_top + 0.12, bz)))
+		var grass_mm := MultiMeshInstance3D.new()
+		grass_mm.multimesh = gmm
+		stage_root.add_child(grass_mm)
 
 
 func _clear_stage_nodes() -> void:
@@ -659,10 +702,10 @@ func _update_pour(dt: float) -> void:
 
 	world_angle = lerpf(world_angle, target_world_angle, 1.0 - exp(-5.0 * dt))
 
-	# Slide crate fast when gong tilts world left (+angle)
+	# Frame-rate-independent sliding when gong tilts world left (+angle)
 	if gong_struck and not crack_plugged:
-		crate_vx -= sin(world_angle) * 26.0 * dt
-		crate_vx *= 0.96
+		crate_vx -= sin(world_angle) * 44.0 * dt
+		crate_vx *= exp(-1.1 * dt)
 		crate_x += crate_vx * dt
 		if crate_x <= -1.75:
 			crate_x = -1.75
