@@ -306,7 +306,6 @@ func _build_googly_triangle() -> void:
 	green_glow.roughness = 0.25
 
 	# Hollow triangle built from 3 glowing bars
-	var bar_len := 2.45
 	var bar_thick := 0.34
 	var verts := [
 		Vector3(0.0, 1.15, 0.0),
