@@ -2,7 +2,7 @@ extends Node3D
 
 enum Stage { POUR, SEESAW, TORTOISE, VICTORY }
 
-const WALK_SPEED := 6.0
+const WALK_SPEED := 7.0
 const JUMP_VEL := 9.2
 const GRAVITY := 22.0
 const SLAB_DEPTH := 2.6
@@ -101,6 +101,12 @@ func _ready() -> void:
 	_build_camera()
 	_build_hud()
 	_enter_stage(Stage.POUR)
+	if "--test-stages" in OS.get_cmdline_user_args():
+		for st: int in [Stage.POUR, Stage.SEESAW, Stage.TORTOISE, Stage.VICTORY]:
+			_enter_stage(st)
+			_process(0.016)
+		print("ALL_STAGES_OK")
+		get_tree().quit()
 
 
 func _pixel_mat(tex: Texture2D, uv_scale: Vector3 = Vector3.ONE, albedo: Color = Color.WHITE, transparent: bool = false) -> StandardMaterial3D:
@@ -486,10 +492,10 @@ func _setup_stage_seesaw() -> void:
 func _setup_stage_tortoise() -> void:
 	fulcrum_node.visible = true
 	rock_stop_node.visible = true
-	px = 0.8
+	px = 1.6
 	py = 0.0
 	facing = 1
-	tortoise_x = -1.0
+	tortoise_x = -0.8
 	tortoise_started = false
 	target_world_angle = deg_to_rad(6.5)
 	world_angle = target_world_angle
@@ -497,7 +503,7 @@ func _setup_stage_tortoise() -> void:
 	cam.position = Vector3(3.2, 4.4, 16.8)
 	cam.look_at(Vector3(3.2, 0.3, 0.0), Vector3.UP)
 	lbl_title.text = "3. Walking Counterweight"
-	lbl_hint.text = "Move: A/D or Arrows   •   Jump: Space / W   •   Pace with the tortoise!   •   Reset: R"
+	lbl_hint.text = "Move: A/D or Arrows   •   Jump: Space / W   •   Pace with the tortoise (~4s)!   •   Reset: R"
 
 	_add_slab_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.85)
 
@@ -653,9 +659,9 @@ func _update_pour(dt: float) -> void:
 
 	world_angle = lerpf(world_angle, target_world_angle, 1.0 - exp(-5.0 * dt))
 
-	# Slide crate when gong tilts world left (+angle)
+	# Slide crate fast when gong tilts world left (+angle)
 	if gong_struck and not crack_plugged:
-		crate_vx -= sin(world_angle) * 16.0 * dt
+		crate_vx -= sin(world_angle) * 26.0 * dt
 		crate_vx *= 0.96
 		crate_x += crate_vx * dt
 		if crate_x <= -1.75:
@@ -665,7 +671,7 @@ func _update_pour(dt: float) -> void:
 			crack_plugged = true
 			target_world_angle = deg_to_rad(3.2)
 			shake_t = 0.16
-			_show_status("Crack plugged! Jump onto raft & shoot the gate!", 2.5)
+			_show_status("Crack plugged! Jump onto raft & shoot the gate!", 2.2)
 	crate_mesh.position = Vector3(crate_x, crate_y, 0.0)
 
 	# Stone projectiles
@@ -699,7 +705,7 @@ func _update_pour(dt: float) -> void:
 
 		var stop_x: float = -1.75 if not crack_plugged else -5.4
 		if water_flow_x > stop_x:
-			water_flow_x = maxf(water_flow_x - 8.2 * dt, stop_x)
+			water_flow_x = maxf(water_flow_x - 14.0 * dt, stop_x)
 		else:
 			if not crack_plugged:
 				drain_mesh.visible = basin_water_level > 0.02
@@ -707,7 +713,7 @@ func _update_pour(dt: float) -> void:
 					water_drained = true
 					_show_status("Water drained through the crack! Plug first. [R]", 99.0)
 			else:
-				pit_water_h = minf(pit_water_h + 1.55 * dt, 4.05)
+				pit_water_h = minf(pit_water_h + 2.6 * dt, 4.05)
 				pit_water_mesh.visible = pit_water_h > 0.05
 				pit_water_mesh.scale.y = pit_water_h
 				pit_water_mesh.position = Vector3(-7.1, -2.2 + pit_water_h * 0.5, 0.0)
@@ -841,10 +847,12 @@ func _update_tortoise(dt: float) -> void:
 	if px > 0.4 and not tipping_lost:
 		tortoise_started = true
 	if tortoise_started and not tipping_lost:
-		tortoise_x = maxf(tortoise_x - 0.88 * dt, -5.6)
-		tortoise_anim_t += dt * 3.0
-		tortoise_sprite.frame = 0 if int(tortoise_anim_t) % 2 == 0 else 1
-	tortoise_sprite.position.x = tortoise_x
+		tortoise_x = maxf(tortoise_x - 1.42 * dt, -5.8)
+		tortoise_anim_t += dt * 5.0
+		if is_instance_valid(tortoise_sprite):
+			tortoise_sprite.frame = 0 if int(tortoise_anim_t) % 2 == 0 else 1
+	if is_instance_valid(tortoise_sprite):
+		tortoise_sprite.position.x = tortoise_x
 
 	var left_t := 4.0 * (-tortoise_x)
 	var right_t := 1.0 * maxf(px, 0.0)
@@ -891,7 +899,7 @@ func _step_seesaw_player(dt: float, has_crate: bool) -> void:
 		grabbing_crate = false
 
 	var spd: float = 3.4 if grabbing_crate else WALK_SPEED
-	pvx = mv * spd - sin(world_angle) * (12.0 if tipping_lost else 1.5)
+	pvx = mv * spd - (sin(world_angle) * 12.0 if tipping_lost else 0.0)
 
 	coyote_t = 0.11 if on_ground else maxf(coyote_t - dt, 0.0)
 	jump_buf = maxf(jump_buf - dt, 0.0)
