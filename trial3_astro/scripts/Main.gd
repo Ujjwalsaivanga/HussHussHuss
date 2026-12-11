@@ -5,7 +5,7 @@ enum Stage { POUR, SEESAW, TORTOISE, VICTORY }
 const WALK_SPEED := 7.0
 const JUMP_VEL := 9.2
 const GRAVITY := 22.0
-const SLAB_DEPTH := 3.4
+const SLAB_DEPTH := 2.8
 const PLAYER_HALF_W := 0.36
 const CRATE_HALF_W := 0.62
 
@@ -14,6 +14,8 @@ var tex_gong: Texture2D = preload("res://assets/sprites/gong.png")
 var tex_door: Texture2D = preload("res://assets/sprites/exit_door.png")
 var tex_tortoise: Texture2D = preload("res://assets/sprites/tortoise.png")
 var tex_stone: Texture2D = preload("res://assets/sprites/stone.png")
+var tex_grass: Texture2D = preload("res://assets/sprites/grass_top.png")
+var tex_dirt: Texture2D = preload("res://assets/sprites/dirt_side.png")
 var tex_plank: Texture2D = preload("res://assets/sprites/plank.png")
 var tex_water: Texture2D = preload("res://assets/sprites/water_tile.png")
 var tex_stone_tile: Texture2D = preload("res://assets/sprites/stone_tile.png")
@@ -23,11 +25,6 @@ var world_base: Node3D
 var world_pivot: Node3D
 var stage_root: Node3D
 var player_node: LivelyBot
-
-var triangle_group: Node3D
-var pupil_left: MeshInstance3D
-var pupil_right: MeshInstance3D
-var cairn_top_pebble: MeshInstance3D
 
 var lbl_title: Label
 var lbl_stages: Label
@@ -95,8 +92,8 @@ var fulcrum_node: Node3D
 
 
 func _ready() -> void:
-	_setup_emerald_sky_and_lights()
-	_build_base_and_scenery()
+	_setup_env_and_lights()
+	_build_cosmos_and_base()
 	_build_player()
 	_build_camera()
 	_build_hud()
@@ -110,88 +107,63 @@ func _ready() -> void:
 		get_tree().quit()
 
 
-func _mat(col: Color, rough: float = 0.88, metallic: float = 0.0) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = col
-	m.roughness = rough
-	m.metallic = metallic
-	return m
-
-
 func _pixel_mat(tex: Texture2D, uv_scale: Vector3 = Vector3.ONE, albedo: Color = Color.WHITE, transparent: bool = false) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_texture = tex
 	m.albedo_color = albedo
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	m.uv1_scale = uv_scale
-	m.roughness = 0.9
+	m.roughness = 0.92
 	if transparent:
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	return m
 
 
-func _setup_emerald_sky_and_lights() -> void:
-	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color("#07361d")
-	sky_mat.sky_horizon_color = Color("#20a850")
-	sky_mat.ground_bottom_color = Color("#051f11")
-	sky_mat.ground_horizon_color = Color("#167a3b")
-
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
-
+func _setup_env_and_lights() -> void:
+	# Trial2 deep cosmic night-blue sky & warm sunlight
 	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("#0d1324")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#94e8ae")
-	env.ambient_light_energy = 0.54
+	env.ambient_light_color = Color("#9cb6d4")
+	env.ambient_light_energy = 0.6
 	env.fog_enabled = true
-	env.fog_light_color = Color("#197c3e")
-	env.fog_density = 0.011
-	env.glow_enabled = true
-	env.glow_intensity = 0.42
+	env.fog_light_color = Color("#0d1324")
+	env.fog_density = 0.01
 
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
 	var sun := DirectionalLight3D.new()
-	sun.look_at_from_position(Vector3(-9, 16, 11), Vector3.ZERO, Vector3.UP)
-	sun.light_color = Color("#f7ffeb")
-	sun.light_energy = 1.65
+	sun.look_at_from_position(Vector3(8, 16, 12), Vector3.ZERO, Vector3.UP)
+	sun.light_color = Color("#fff2dc")
+	sun.light_energy = 1.4
 	sun.shadow_enabled = true
 	add_child(sun)
 
-	var rim := DirectionalLight3D.new()
-	rim.look_at_from_position(Vector3(10, 7, -12), Vector3.ZERO, Vector3.UP)
-	rim.light_color = Color("#45ff90")
-	rim.light_energy = 0.5
-	add_child(rim)
 
-	# Twinkling stars in the emerald nebula sky
-	var star_mm := MultiMeshInstance3D.new()
+func _build_cosmos_and_base() -> void:
+	# Starfield around the flat-earth slabs (same look as trial2)
+	var star_mesh := MultiMeshInstance3D.new()
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.instance_count = 170
-	var sbox := SphereMesh.new()
-	sbox.radius = 0.085
-	sbox.height = 0.17
+	mm.instance_count = 160
+	var box := BoxMesh.new()
+	box.size = Vector3(0.14, 0.14, 0.14)
 	var smat := StandardMaterial3D.new()
 	smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	smat.albedo_color = Color("#dcffe6")
-	sbox.material = smat
-	mm.mesh = sbox
-	for i in range(170):
-		var x: float = fmod(i * 7.31, 46.0) - 23.0
-		var y: float = fmod(i * 4.17, 22.0) - 8.0
-		var z: float = -10.0 - float(i % 12)
+	smat.albedo_color = Color("#dceaff")
+	box.material = smat
+	mm.mesh = box
+	for i in range(160):
+		var x: float = fmod(i * 7.31, 44.0) - 22.0
+		var y: float = fmod(i * 4.17, 22.0) - 9.0
+		var z: float = -8.0 - float(i % 10)
 		mm.set_instance_transform(i, Transform3D(Basis(), Vector3(x, y, z)))
-	star_mm.multimesh = mm
-	add_child(star_mm)
+	star_mesh.multimesh = mm
+	add_child(star_mesh)
 
-
-func _build_base_and_scenery() -> void:
 	world_base = Node3D.new()
 	add_child(world_base)
 
@@ -199,143 +171,29 @@ func _build_base_and_scenery() -> void:
 	fulcrum_node = Node3D.new()
 	var fmesh := MeshInstance3D.new()
 	var prism := PrismMesh.new()
-	prism.size = Vector3(2.1, 1.8, 2.4)
+	prism.size = Vector3(2.0, 1.8, 2.2)
 	fmesh.mesh = prism
-	fmesh.material_override = _mat(Color("#434850"), 0.88)
-	fmesh.position = Vector3(0.0, -1.7, 0.0)
+	fmesh.material_override = _pixel_mat(tex_stone_tile, Vector3(2, 2, 1))
+	fmesh.position = Vector3(0.0, -1.65, 0.0)
 	fulcrum_node.add_child(fmesh)
 	world_base.add_child(fulcrum_node)
 
 	# Stationary Resting Rock Stop under left side for Stages 2 & 3
 	rock_stop_node = Node3D.new()
 	var rmesh := MeshInstance3D.new()
-	var rbox := SphereMesh.new()
-	rbox.radius = 1.15
-	rbox.height = 1.6
+	var rbox := BoxMesh.new()
+	rbox.size = Vector3(2.4, 1.4, 2.2)
 	rmesh.mesh = rbox
-	rmesh.material_override = _mat(Color("#484e57"), 0.9)
-	rmesh.scale = Vector3(1.25, 0.85, 1.1)
-	rmesh.position = Vector3(-5.2, -2.05, 0.0)
+	rmesh.material_override = _pixel_mat(tex_stone_tile, Vector3(2, 1, 1))
+	rmesh.position = Vector3(-5.2, -2.15, 0.0)
 	rock_stop_node.add_child(rmesh)
 	world_base.add_child(rock_stop_node)
-
-	# Background stacked rock cairn & floating googly-eyed triangle mascot (from reference look!)
-	_build_cairn_backdrop()
-	_build_googly_triangle_backdrop()
 
 	world_pivot = Node3D.new()
 	add_child(world_pivot)
 
 	stage_root = Node3D.new()
 	world_pivot.add_child(stage_root)
-
-
-func _build_cairn_backdrop() -> void:
-	var cairn := Node3D.new()
-	cairn.position = Vector3(-6.2, 0.25, -4.8)
-	world_base.add_child(cairn)
-
-	var rock_m := _mat(Color("#4a4f56"), 0.88)
-	var moss_m := _mat(Color("#34a841"), 0.85)
-	for tier in [
-		[0.0, 0.35, 0.0, 1.15, 0.6, 1.0],
-		[0.08, 0.92, -0.05, 0.9, 0.52, 0.82],
-		[-0.04, 1.42, 0.02, 0.64, 0.44, 0.6],
-		[0.02, 1.84, 0.0, 0.38, 0.32, 0.36],
-	]:
-		var rock := MeshInstance3D.new()
-		var rm := SphereMesh.new()
-		rm.radius = 0.55
-		rm.height = 0.9
-		rm.radial_segments = 9
-		rm.rings = 5
-		rock.mesh = rm
-		rock.material_override = rock_m
-		rock.scale = Vector3(tier[3], tier[4], tier[5])
-		rock.position = Vector3(tier[0], tier[1], tier[2])
-		cairn.add_child(rock)
-
-	var moss := MeshInstance3D.new()
-	var mm := SphereMesh.new()
-	mm.radius = 0.24
-	mm.height = 0.22
-	moss.mesh = mm
-	moss.material_override = moss_m
-	moss.position = Vector3(-0.22, 1.05, 0.25)
-	cairn.add_child(moss)
-
-	cairn_top_pebble = MeshInstance3D.new()
-	var cbox := BoxMesh.new()
-	cbox.size = Vector3(0.16, 0.42, 0.16)
-	cairn_top_pebble.mesh = cbox
-	cairn_top_pebble.material_override = rock_m
-	cairn_top_pebble.position = Vector3(0.06, 2.55, 0.0)
-	cairn_top_pebble.rotation.z = -0.2
-	cairn.add_child(cairn_top_pebble)
-
-
-func _build_googly_triangle_backdrop() -> void:
-	triangle_group = Node3D.new()
-	triangle_group.position = Vector3(5.6, 2.35, -5.0)
-	world_base.add_child(triangle_group)
-
-	var green_glow := StandardMaterial3D.new()
-	green_glow.albedo_color = Color("#28f058")
-	green_glow.emission_enabled = true
-	green_glow.emission = Color("#1be64f")
-	green_glow.emission_energy_multiplier = 1.55
-	green_glow.roughness = 0.25
-
-	var verts := [
-		Vector3(0.0, 1.25, 0.0),
-		Vector3(-1.2, -0.88, 0.0),
-		Vector3(1.2, -0.88, 0.0),
-	]
-	for pair in [[0, 1], [1, 2], [2, 0]]:
-		var a: Vector3 = verts[pair[0]]
-		var b: Vector3 = verts[pair[1]]
-		var mid := (a + b) * 0.5
-		var diff := b - a
-		var bar := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(diff.length() + 0.16, 0.36, 0.44)
-		bar.mesh = bm
-		bar.material_override = green_glow
-		bar.position = mid
-		bar.rotation.z = atan2(diff.y, diff.x)
-		triangle_group.add_child(bar)
-
-	var sclera_m := _mat(Color("#ffffff"), 0.2)
-	var pupil_m := StandardMaterial3D.new()
-	pupil_m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	pupil_m.albedo_color = Color("#10141a")
-
-	var sclera_mesh := SphereMesh.new()
-	sclera_mesh.radius = 0.36
-	sclera_mesh.height = 0.72
-
-	var pupil_mesh := SphereMesh.new()
-	pupil_mesh.radius = 0.125
-	pupil_mesh.height = 0.25
-
-	for side in [-1.0, 1.0]:
-		var eye := MeshInstance3D.new()
-		eye.mesh = sclera_mesh
-		eye.material_override = sclera_m
-		eye.scale = Vector3(1.0, 1.0, 0.45)
-		eye.position = Vector3(side * 0.34, 0.56, 0.22)
-		triangle_group.add_child(eye)
-
-		var pup := MeshInstance3D.new()
-		pup.mesh = pupil_mesh
-		pup.material_override = pupil_m
-		pup.scale = Vector3(1.0, 1.0, 0.4)
-		pup.position = Vector3(side * 0.34, 0.54, 0.37)
-		triangle_group.add_child(pup)
-		if side < 0.0:
-			pupil_left = pup
-		else:
-			pupil_right = pup
 
 
 func _build_player() -> void:
@@ -363,8 +221,8 @@ func _build_hud() -> void:
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
 
-	lbl_title = _make_label(Vector2(20, 14), Vector2(420, 32), 20, Color("#dcffe6"), canvas)
-	lbl_stages = _make_label(Vector2(740, 14), Vector2(520, 26), 14, Color("#b0ecc2"), canvas)
+	lbl_title = _make_label(Vector2(20, 14), Vector2(420, 32), 20, Color("#fbf3e4"), canvas)
+	lbl_stages = _make_label(Vector2(740, 14), Vector2(520, 26), 14, Color("#b8cbe6"), canvas)
 	lbl_stages.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	lbl_stages.text = "[1] Pour the World   [2] Seesaw   [3] Tortoise   [R] Reset"
 
@@ -374,7 +232,7 @@ func _build_hud() -> void:
 	lbl_status = _make_label(Vector2(240, 96), Vector2(800, 64), 22, Color.WHITE, canvas)
 	lbl_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	lbl_hint = _make_label(Vector2(140, 676), Vector2(1000, 28), 15, Color("#e8ffef"), canvas)
+	lbl_hint = _make_label(Vector2(140, 676), Vector2(1000, 28), 15, Color("#e8effa"), canvas)
 	lbl_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
@@ -384,71 +242,34 @@ func _make_label(pos: Vector2, sz: Vector2, fsize: int, col: Color, parent: Node
 	l.size = sz
 	l.add_theme_font_size_override("font_size", fsize)
 	l.add_theme_color_override("font_color", col)
-	l.add_theme_color_override("font_shadow_color", Color(0.04, 0.07, 0.05, 0.9))
+	l.add_theme_color_override("font_shadow_color", Color(0.04, 0.05, 0.09, 0.9))
 	l.add_theme_constant_override("shadow_offset_x", 2)
 	l.add_theme_constant_override("shadow_offset_y", 2)
 	parent.add_child(l)
 	return l
 
 
-func _add_slate_grass_block(x0: float, x1: float, y_top: float, height: float, add_grass_tufts: bool = true) -> void:
+func _add_slab_block(x0: float, x1: float, y_top: float, height: float) -> void:
 	var w: float = x1 - x0
 	var cx: float = (x0 + x1) * 0.5
 
-	# Dark slate rock base
-	var rock := MeshInstance3D.new()
-	var rbox := BoxMesh.new()
-	rbox.size = Vector3(w, height, SLAB_DEPTH)
-	rock.mesh = rbox
-	rock.material_override = _mat(Color("#363b42"), 0.92)
-	rock.position = Vector3(cx, y_top - height * 0.5, 0.0)
-	stage_root.add_child(rock)
-
-	# Stepped stone surface top plate (like the carved stone slabs in reference image)
-	var stone_cap := MeshInstance3D.new()
+	# Soil body (trial2 look)
+	var soil := MeshInstance3D.new()
 	var sbox := BoxMesh.new()
-	sbox.size = Vector3(w + 0.06, 0.16, SLAB_DEPTH + 0.08)
-	stone_cap.mesh = sbox
-	stone_cap.material_override = _mat(Color("#4b5159"), 0.86)
-	stone_cap.position = Vector3(cx, y_top - 0.07, 0.0)
-	stage_root.add_child(stone_cap)
+	sbox.size = Vector3(w, height, SLAB_DEPTH)
+	soil.mesh = sbox
+	soil.material_override = _pixel_mat(tex_dirt, Vector3(maxf(w * 0.6, 1.0), maxf(height * 0.8, 1.0), 1.0))
+	soil.position = Vector3(cx, y_top - height * 0.5, 0.0)
+	stage_root.add_child(soil)
 
-	# Lush emerald grass patches + 3D grass blades along the back/top edge
-	if add_grass_tufts and w >= 2.2:
-		var grass_mat := _mat(Color("#2ea83c"), 0.85)
-		var blade_mat := _mat(Color("#3ec94c"), 0.82)
-		var rng := RandomNumberGenerator.new()
-		rng.seed = int(absf(cx) * 137.0) + 19
-
-		var patch_w: float = minf(w * 0.55, 3.8)
-		var gp := MeshInstance3D.new()
-		var gmesh := CylinderMesh.new()
-		gmesh.top_radius = 0.92
-		gmesh.bottom_radius = 1.04
-		gmesh.height = 0.12
-		gmesh.radial_segments = 10
-		gp.mesh = gmesh
-		gp.material_override = grass_mat
-		gp.scale = Vector3(patch_w * 0.5, 1.0, 0.65)
-		gp.position = Vector3(cx, y_top + 0.02, -SLAB_DEPTH * 0.25)
-		stage_root.add_child(gp)
-
-		var blade_count: int = int(patch_w * 10)
-		var gmm := MultiMesh.new()
-		gmm.transform_format = MultiMesh.TRANSFORM_3D
-		gmm.instance_count = blade_count
-		var blade := PrismMesh.new()
-		blade.size = Vector3(0.07, 0.24, 0.04)
-		blade.material = blade_mat
-		gmm.mesh = blade
-		for i in range(blade_count):
-			var bx: float = cx + rng.randf_range(-patch_w * 0.42, patch_w * 0.42)
-			var bz: float = -SLAB_DEPTH * 0.25 + rng.randf_range(-0.45, 0.45)
-			var b := Basis().rotated(Vector3.UP, rng.randf_range(0, TAU))
-			gmm.set_instance_transform(i, Transform3D(b, Vector3(bx, y_top + 0.14, bz)))
-		var grass_mm := MultiMeshInstance3D.new()
-		grass_mm.multimesh = gmm
-		stage_root.add_child(grass_mm)
+	# Grass top cap (trial2 look)
+	var grass := MeshInstance3D.new()
+	var gbox := BoxMesh.new()
+	gbox.size = Vector3(w + 0.04, 0.16, SLAB_DEPTH + 0.04)
+	grass.mesh = gbox
+	grass.material_override = _pixel_mat(tex_grass, Vector3(maxf(w * 0.7, 1.0), 1.5, 1.0))
+	grass.position = Vector3(cx, y_top - 0.06, 0.0)
+	stage_root.add_child(grass)
 
 
 func _clear_stage_nodes() -> void:
@@ -508,18 +329,17 @@ func _setup_stage_pour() -> void:
 	water_drained = false
 	raft_y = -2.05
 
-	# Elevated drone-view 3D camera
-	cam.position = Vector3(0.0, 6.2, 15.6)
-	cam.look_at(Vector3(0.0, 0.2, -0.4), Vector3.UP)
+	# Elevated drone-view camera angle looking down over the 2.5D slab
+	cam.position = Vector3(0.0, 6.2, 15.2)
+	cam.look_at(Vector3(0.0, 0.2, -0.3), Vector3.UP)
 	lbl_title.text = "1. Pour the World"
 	lbl_hint.text = "Move: A/D or Arrows (Mirrored!)   •   Jump: Space / W   •   Action (Gong / Shoot): E or Click   •   Reset: R"
 
-	_add_slate_grass_block(-11.4, -8.8, 3.2, 4.3, true)
-	_add_slate_grass_block(-8.8, -5.4, -2.2, 0.9, false)
-	_add_slate_grass_block(-5.4, -2.4, 0.0, 1.1, true)
-	_add_slate_grass_block(-1.1, 10.6, 0.0, 1.1, true)
+	_add_slab_block(-11.4, -8.8, 3.2, 4.3)
+	_add_slab_block(-8.8, -5.4, -2.2, 0.9)
+	_add_slab_block(-5.4, -2.4, 0.0, 1.1)
+	_add_slab_block(-1.1, 10.6, 0.0, 1.1)
 
-	# Basin back wall
 	var bwall := MeshInstance3D.new()
 	var bwbox := BoxMesh.new()
 	bwbox.size = Vector3(0.5, 1.9, SLAB_DEPTH)
@@ -528,7 +348,6 @@ func _setup_stage_pour() -> void:
 	bwall.position = Vector3(10.35, 0.95, 0.0)
 	stage_root.add_child(bwall)
 
-	# Basin Water
 	basin_water_mesh = MeshInstance3D.new()
 	var bwm := BoxMesh.new()
 	bwm.size = Vector3(4.3, 1.6, SLAB_DEPTH - 0.3)
@@ -537,7 +356,6 @@ func _setup_stage_pour() -> void:
 	basin_water_mesh.position = Vector3(7.95, 0.8, 0.0)
 	stage_root.add_child(basin_water_mesh)
 
-	# Basin Gate
 	gate_mesh = MeshInstance3D.new()
 	var gm := BoxMesh.new()
 	gm.size = Vector3(0.35, 1.75, SLAB_DEPTH - 0.2)
@@ -571,7 +389,7 @@ func _setup_stage_pour() -> void:
 
 	raft_mesh = MeshInstance3D.new()
 	var rm := BoxMesh.new()
-	rm.size = Vector3(2.5, 0.28, 2.1)
+	rm.size = Vector3(2.5, 0.28, 2.0)
 	raft_mesh.mesh = rm
 	raft_mesh.material_override = _pixel_mat(tex_plank, Vector3(2, 1, 1))
 	raft_mesh.position = Vector3(-7.1, raft_y, 0.0)
@@ -628,12 +446,13 @@ func _setup_stage_seesaw() -> void:
 	target_world_angle = deg_to_rad(6.5)
 	world_angle = target_world_angle
 
-	cam.position = Vector3(3.2, 6.4, 16.6)
-	cam.look_at(Vector3(3.2, 0.2, -0.4), Vector3.UP)
+	# Drone-view camera
+	cam.position = Vector3(3.2, 6.4, 16.4)
+	cam.look_at(Vector3(3.2, 0.2, -0.3), Vector3.UP)
 	lbl_title.text = "2. Weight × Distance"
 	lbl_hint.text = "Move: A/D or Arrows   •   Jump: Space / W   •   Hold E/Click: Grab Box   •   Reset: R"
 
-	_add_slate_grass_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.9, true)
+	_add_slab_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.85)
 
 	seesaw_crate_mesh = MeshInstance3D.new()
 	var cm := BoxMesh.new()
@@ -662,12 +481,13 @@ func _setup_stage_tortoise() -> void:
 	target_world_angle = deg_to_rad(6.5)
 	world_angle = target_world_angle
 
-	cam.position = Vector3(3.2, 6.4, 16.6)
-	cam.look_at(Vector3(3.2, 0.2, -0.4), Vector3.UP)
+	# Drone-view camera
+	cam.position = Vector3(3.2, 6.4, 16.4)
+	cam.look_at(Vector3(3.2, 0.2, -0.3), Vector3.UP)
 	lbl_title.text = "3. Walking Counterweight"
 	lbl_hint.text = "Move: A/D or Arrows   •   Jump: Space / W   •   Pace with the tortoise (~4s)!   •   Reset: R"
 
-	_add_slate_grass_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.9, true)
+	_add_slab_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.85)
 
 	tortoise_sprite = Sprite3D.new()
 	tortoise_sprite.texture = tex_tortoise
@@ -691,13 +511,13 @@ func _setup_stage_tortoise() -> void:
 func _setup_stage_victory() -> void:
 	fulcrum_node.visible = true
 	rock_stop_node.visible = false
-	cam.position = Vector3(0.0, 5.2, 12.2)
+	cam.position = Vector3(0.0, 5.2, 12.0)
 	cam.look_at(Vector3(0.0, 0.5, 0.0), Vector3.UP)
-	lbl_title.text = "Flat Earth Mastered!"
+	lbl_title.text = "Pendulum Mastered!"
 	lbl_status.text = "You balanced the flat earth!\nPress [1], [2], or [3] to replay."
 	lbl_hint.text = "1: Pour the World   •   2: Weight × Distance   •   3: Walking Tortoise"
 
-	_add_slate_grass_block(-7.0, 7.0, 0.0, 0.95, true)
+	_add_slab_block(-7.0, 7.0, 0.0, 0.9)
 	var door_sp := Sprite3D.new()
 	door_sp.texture = tex_door
 	door_sp.pixel_size = 0.065
@@ -774,7 +594,7 @@ func _spawn_dust() -> void:
 	sm.height = 0.2
 	m.mesh = sm
 	var dmat := StandardMaterial3D.new()
-	dmat.albedo_color = Color("#c8d6cc")
+	dmat.albedo_color = Color("#cbd4e0")
 	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.material_override = dmat
 	m.position = Vector3(px, py + 0.1, 0.35)
@@ -799,17 +619,6 @@ func _process(delta: float) -> void:
 		cam.h_offset = 0.0
 		cam.v_offset = 0.0
 
-	# Animate background cairn pebble & googly-eyed green triangle tracking player!
-	cairn_top_pebble.position.y = 2.55 + sin(elapsed * 2.4) * 0.12
-	cairn_top_pebble.rotation.y += dt * 1.4
-	triangle_group.position.y = 2.35 + sin(elapsed * 1.9) * 0.16
-	triangle_group.rotation.y = sin(elapsed * 0.8) * 0.08
-	var to_p := (Vector3(px, py + 1.0, 0.0) - triangle_group.position).normalized()
-	var px_off := clampf(to_p.x * 0.12, -0.12, 0.12)
-	var py_off := clampf(to_p.y * 0.1, -0.1, 0.1)
-	pupil_left.position = Vector3(-0.34 + px_off, 0.56 + py_off, 0.37)
-	pupil_right.position = Vector3(0.34 + px_off, 0.56 + py_off, 0.37)
-
 	if stage == Stage.POUR:
 		_update_pour(dt)
 	elif stage == Stage.SEESAW:
@@ -821,7 +630,7 @@ func _process(delta: float) -> void:
 	_update_dust(dt)
 
 	world_pivot.rotation.z = world_angle
-	player_node.position = Vector3(px, py, 0.45)
+	player_node.position = Vector3(px, py, 0.4)
 
 	var spd_ratio := clampf(absf(pvx) / WALK_SPEED, 0.0, 1.0)
 	player_node.update_life(dt, pvx, spd_ratio, on_ground)
