@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Butterfly Effect — Prototype</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <!-- TOP: Challenge / Objective HUD -->
+    <header id="challenge-bar" aria-live="polite">
+      <div class="challenge-badge">CHALLENGE</div>
+      <div id="challenge-text">Explore the house and inspect the miniature in the bedroom.</div>
+      <div id="status-pills">
+        <span id="room-pill" class="pill">Living Room</span>
+        <button id="proto-toggle" class="pill btn-pill" title="Prototype test controls">Tools ▾</button>
+      </div>
+    </header>
+
+    <!-- Collapsible Prototype Tools (for testing 3-min flicker & phases) -->
+    <div id="proto-panel" class="hidden">
+      <button data-action="flicker">Test 3m Flicker</button>
+      <button data-action="gravity">Trigger Gravity Event</button>
+      <button data-action="vision">Toggle Limited Vision</button>
+      <button data-action="reset">Reset Prototype</button>
+    </div>
+
+    <!-- CENTER: 2D Game Canvas -->
+    <main id="viewport-wrap">
+      <canvas id="game-canvas" width="960" height="540"></canvas>
+      <div id="interact-prompt" class="hidden">[E] Interact</div>
+    </main>
+
+    <!-- BOTTOM: Dialogue Box -->
+    <footer id="dialogue-box" aria-live="polite">
+      <div id="dialogue-speaker">NARRATOR</div>
+      <div id="dialogue-text">The house feels warm and quiet tonight. Use A/D to move, W/S on ladders, and E to interact.</div>
+      <div id="dialogue-hint">[Space / Click] Continue</div>
+    </footer>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
