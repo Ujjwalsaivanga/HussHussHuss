@@ -5,7 +5,7 @@ const spriteCache = new Map();
 function loadSprite(key) {
   if (spriteCache.has(key)) return spriteCache.get(key);
   const url = ASSET_MANIFEST.sprites[key];
-  const entry = { loaded: false, img: null };
+  const entry = { loaded: false, failed: false, img: null };
   spriteCache.set(key, entry);
   if (!url) return entry;
 
@@ -14,8 +14,191 @@ function loadSprite(key) {
     entry.loaded = true;
     entry.img = img;
   };
+  img.onerror = () => {
+    entry.failed = true;
+  };
   img.src = url;
   return entry;
+}
+
+function drawSoftShadow(ctx, cx, feetY, rx, ry, alpha = 0.34) {
+  ctx.save();
+  const grad = ctx.createRadialGradient(cx, feetY, 1, cx, feetY, rx);
+  grad.addColorStop(0, `rgba(0, 0, 0, ${alpha})`);
+  grad.addColorStop(0.65, `rgba(0, 0, 0, ${alpha * 0.55})`);
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.ellipse(cx, feetY, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawSpriteFrame(ctx, img, sx, sy, sw, sh, drawX, drawY, drawW, drawH, flipX = false) {
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  if (flipX) {
+    ctx.translate(drawX + drawW, drawY);
+    ctx.scale(-1, 1);
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, drawW, drawH);
+  } else {
+    ctx.drawImage(img, sx, sy, sw, sh, drawX, drawY, drawW, drawH);
+  }
+  ctx.restore();
+}
+
+function drawGirl(ctx, state) {
+  const p = state.player;
+  const cx = Math.round(p.x + p.w / 2);
+  const feetY = Math.round(p.y + p.h);
+
+  // Soft oval shadow on floor
+  if (!p.onLadder) {
+    drawSoftShadow(ctx, cx, feetY, 14, 4, p.onGround ? 0.36 : 0.18);
+  } else {
+    drawSoftShadow(ctx, cx, feetY, 10, 3, 0.2);
+  }
+
+  const girlBase = loadSprite('girl');
+  const girlIdle = loadSprite('girl_idle');
+  const girlWalkSide = loadSprite('girl_walk_side');
+  const girlClimb = loadSprite('girl_climb');
+
+  let sheet = null;
+  let frameCount = 1;
+  let frameIndex = 0;
+  let flipX = false;
+  let bobY = 0;
+
+  if (p.onLadder && girlClimb.loaded) {
+    sheet = girlClimb.img;
+    frameCount = 4;
+    frameIndex = p.climbingMoving ? Math.floor((p.climbTimer || 0) * 7) % 4 : 0;
+  } else if (p.moving && !p.onLadder && girlWalkSide.loaded) {
+    sheet = girlWalkSide.img;
+    frameCount = 4;
+    frameIndex = Math.floor((p.walkTimer || 0) * 9) % 4;
+    flipX = p.facing < 0;
+  } else if (!p.moving && !p.onLadder && girlIdle.loaded) {
+    sheet = girlIdle.img;
+    frameCount = 2;
+    frameIndex = Math.floor((p.animTime || 0) * 2) % 2;
+  } else if (girlBase.loaded) {
+    sheet = girlBase.img;
+    if (p.onLadder) {
+      bobY = p.climbingMoving ? (Math.sin((p.climbTimer || 0) * 14) > 0 ? -1 : 0) : 0;
+    } else if (p.moving) {
+      bobY = -Math.round(Math.abs(Math.sin((p.walkTimer || 0) * 12)) * 2);
+    } else {
+      bobY = Math.sin((p.animTime || 0) * 2.4) > 0.25 ? -1 : 0;
+    }
+  }
+
+  if (sheet) {
+    const fw = Math.floor(sheet.width / frameCount);
+    const fh = sheet.height;
+    const drawW = p.w;
+    const drawH = p.h;
+    const drawX = Math.round(cx - drawW / 2);
+    const drawY = Math.round(feetY - drawH + bobY);
+
+    drawSpriteFrame(ctx, sheet, frameIndex * fw, 0, fw, fh, drawX, drawY, drawW, drawH, flipX);
+
+    // Subtle procedural blink on the base front-facing sprite
+    if (sheet === girlBase.img && (p.blinkTimer ?? 1) < 0) {
+      ctx.fillStyle = '#fde2d0';
+      ctx.fillRect(drawX + 8, drawY + 22, 4, 4);
+      ctx.fillRect(drawX + 19, drawY + 22, 4, 4);
+      ctx.fillStyle = '#2a1d1f';
+      ctx.fillRect(drawX + 8, drawY + 26, 4, 1);
+      ctx.fillRect(drawX + 19, drawY + 26, 4, 1);
+    }
+  } else {
+    ctx.fillStyle = '#e8c4a2';
+    ctx.fillRect(p.x + 5, p.y + 2, 12, 12);
+    ctx.fillStyle = '#3b2c40';
+    ctx.fillRect(p.x + 4, p.y, 14, 5);
+    ctx.fillStyle = '#e06d53';
+    ctx.fillRect(p.x + 4, p.y + 14, 14, 16);
+    ctx.fillStyle = '#2d3748';
+    ctx.fillRect(p.x + 5, p.y + 30, 5, 12);
+    ctx.fillRect(p.x + 12, p.y + 30, 5, 12);
+  }
+
+  // Story light cues (lit stick or phone flashlight in dark attic)
+  if (state.hasLitStick) {
+    const sx = p.facing > 0 ? cx + 12 : cx - 16;
+    const sy = feetY - 36 + bobY;
+    ctx.fillStyle = '#7a4d2c';
+    ctx.fillRect(sx, sy, 4, 12);
+    ctx.fillStyle = '#ffbe42';
+    ctx.beginPath();
+    ctx.arc(sx + 2, sy - 2, 5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (!state.atticIlluminated && state.limitedVision) {
+    const fx = p.facing > 0 ? cx + 10 : cx - 14;
+    ctx.fillStyle = '#9fd3ff';
+    ctx.fillRect(fx, feetY - 34 + bobY, 4, 6);
+  }
+}
+
+function drawCat(ctx, state) {
+  const cat = state.cat;
+  if (!cat) return;
+
+  const cx = Math.round(cat.cx);
+  const feetY = Math.round(cat.feetY);
+  const flipX = cat.facing > 0; // cat.png faces left by default
+
+  drawSoftShadow(ctx, cx, feetY, 12, 3.2, 0.32);
+
+  const catBase = loadSprite('cat');
+  const catIdle = loadSprite('cat_idle');
+  const catWalk = loadSprite('cat_walk');
+
+  if (cat.moving && catWalk.loaded) {
+    const fw = Math.floor(catWalk.img.width / 4);
+    const fh = catWalk.img.height;
+    const frame = Math.floor((cat.walkTimer || 0) * 9) % 4;
+    const drawX = Math.round(cx - cat.w / 2);
+    const drawY = Math.round(feetY - cat.h);
+    drawSpriteFrame(ctx, catWalk.img, frame * fw, 0, fw, fh, drawX, drawY, cat.w, cat.h, flipX);
+    return;
+  }
+
+  if (!cat.moving && catIdle.loaded) {
+    const fw = Math.floor(catIdle.img.width / 2);
+    const fh = catIdle.img.height;
+    const frame = Math.floor((state.player.animTime || 0) * 2) % 2;
+    const drawX = Math.round(cx - cat.w / 2);
+    const drawY = Math.round(feetY - cat.h);
+    drawSpriteFrame(ctx, catIdle.img, frame * fw, 0, fw, fh, drawX, drawY, cat.w, cat.h, flipX);
+    return;
+  }
+
+  if (catBase.loaded) {
+    const hopY = cat.moving ? -Math.round(Math.abs(Math.sin((cat.hopTimer || 0) * 14)) * 4) : 0;
+    const drawX = Math.round(cx - cat.w / 2);
+    const drawY = Math.round(feetY - cat.h + hopY);
+    const flicking = !cat.moving && (cat.tailTimer ?? 1) < 0;
+
+    if (flicking) {
+      // Split body (0..23) and tail (24..31) for a crisp 1px pixel tail flick
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      if (flipX) {
+        ctx.translate(drawX + cat.w, drawY);
+        ctx.scale(-1, 1);
+      } else {
+        ctx.translate(drawX, drawY);
+      }
+      ctx.drawImage(catBase.img, 0, 0, 24, 32, 0, 0, 24, 32);
+      ctx.drawImage(catBase.img, 24, 0, 8, 32, 23, -1, 8, 32);
+      ctx.restore();
+    } else {
+      drawSpriteFrame(ctx, catBase.img, 0, 0, catBase.img.width, catBase.img.height, drawX, drawY, cat.w, cat.h, flipX);
+    }
+  }
 }
 
 function drawPlant(ctx, x, y, scale = 1) {
@@ -79,6 +262,7 @@ function drawRoomFurniture(ctx, room, upsideDown, drawFn) {
 }
 
 export function renderGame(ctx, state) {
+  ctx.imageSmoothingEnabled = false;
   const skyGrad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
   skyGrad.addColorStop(0, '#181424');
   skyGrad.addColorStop(1, '#261f33');
@@ -378,35 +562,9 @@ export function renderGame(ctx, state) {
     ctx.fillRect(c.x + 12, c.y + 4, 3, 3);
   }
 
-  // --- PLAYER ---
-  const p = state.player;
-  const playerSprite = loadSprite('player');
-  if (playerSprite.loaded) {
-    ctx.drawImage(playerSprite.img, p.x, p.y, p.w, p.h);
-  } else {
-    ctx.fillStyle = '#e8c4a2';
-    ctx.fillRect(p.x + 5, p.y + 2, 12, 12);
-    ctx.fillStyle = '#3b2c40';
-    ctx.fillRect(p.x + 4, p.y, 14, 5);
-    ctx.fillStyle = '#e06d53';
-    ctx.fillRect(p.x + 4, p.y + 14, 14, 16);
-    ctx.fillStyle = '#2d3748';
-    ctx.fillRect(p.x + 5, p.y + 30, 5, 12);
-    ctx.fillRect(p.x + 12, p.y + 30, 5, 12);
-
-    if (state.hasLitStick) {
-      const sx = p.facing > 0 ? p.x + 18 : p.x - 2;
-      ctx.fillStyle = '#7a4d2c';
-      ctx.fillRect(sx, p.y + 14, 4, 12);
-      ctx.fillStyle = '#ffbe42';
-      ctx.beginPath();
-      ctx.arc(sx + 2, p.y + 12, 5, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (!state.atticIlluminated && state.limitedVision) {
-      ctx.fillStyle = '#9fd3ff';
-      ctx.fillRect(p.facing > 0 ? p.x + 16 : p.x + 2, p.y + 16, 4, 6);
-    }
-  }
+  // --- CAT & PLAYER ---
+  drawCat(ctx, state);
+  drawGirl(ctx, state);
 
   // --- ATTIC-ONLY DARKNESS & PHONE FLASHLIGHT ---
   if (!state.atticIlluminated && state.limitedVision) {

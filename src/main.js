@@ -6,7 +6,7 @@ import {
 import { audio } from './audio.js';
 import { GameUI } from './ui.js';
 import { renderGame } from './renderer.js';
-import { getRoomName, updateCounterpart, updatePhysics } from './physics.js';
+import { getRoomName, updateCat, updateCounterpart, updatePhysics } from './physics.js';
 import {
   failChase,
   grabGoldenKeyFromDrawer,
@@ -84,15 +84,34 @@ function createInitialState() {
     stool: { x: 225, y: HOUSE.groundFloorY, w: 32, h: 24 },
     player: {
       x: 120,
-      y: HOUSE.atticFloorY - 42,
-      w: 22,
-      h: 42,
+      y: HOUSE.atticFloorY - 80,
+      w: 31,
+      h: 80,
       vy: 0,
       facing: 1,
       onGround: true,
       onLadder: false,
       grabbedStool: null,
       stepTimer: 0,
+      moving: false,
+      climbingMoving: false,
+      animTime: 0,
+      walkTimer: 0,
+      climbTimer: 0,
+      blinkTimer: 2.8,
+    },
+    cat: {
+      cx: 96,
+      feetY: HOUSE.atticFloorY,
+      w: 32,
+      h: 32,
+      facing: 1,
+      moving: false,
+      onLadder: false,
+      hopTimer: 0,
+      walkTimer: 0,
+      tailTimer: 2.2,
+      path: [],
     },
   };
 }
@@ -312,6 +331,7 @@ function loop(now) {
 
   if (!ui.isTaskOpen() && !state.escaped) {
     updatePhysics(state, keys, dt);
+    updateCat(state, dt);
     updateObjective(state, ui);
 
     if (state.chaseActive) {
