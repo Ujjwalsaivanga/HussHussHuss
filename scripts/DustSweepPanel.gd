@@ -307,7 +307,7 @@ func _erase_segment(p0: Vector2, p1: Vector2) -> void:
 
 		var ratio := float(_cleared_pile_pixels) / float(_total_pile_pixels)
 		var pct := int(roundf(ratio * 100.0))
-		var decile := int(pct / 10)
+		var decile := int(floor(float(pct) / 10.0))
 		if decile > _last_poof_decile:
 			_last_poof_decile = decile
 			_play_optional_sfx("world", "dust_poof")

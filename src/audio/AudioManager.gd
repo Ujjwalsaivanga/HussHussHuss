@@ -9,7 +9,7 @@ const MUSIC_VOLUME_DB: float = -4.5
 const CROSSFADE_HALF_SEC: float = 0.4
 const CROSSFADE_DIP_DB: float = 12.0
 const DEFAULT_SFX_DB: float = -3.0
-const DEFAULT_FOOTSTEPS_DB: float = -6.5
+const DEFAULT_FOOTSTEPS_DB: float = -1.0
 const DEFAULT_VOICE_DB: float = 0.0
 const TASK_PANEL_DUCK_DB: float = -4.0
 
@@ -258,11 +258,11 @@ func PlaySFX(category: String, clip: String) -> void:
 
 	player.bus = CATEGORY_TO_BUS[key]
 	player.stream = stream
-	player.pitch_scale = randf_range(0.92, 1.03) if key == "footsteps" else 1.0
+	player.pitch_scale = randf_range(0.93, 1.04) if key == "footsteps" else 1.0
 	if clip == "fire_crackle":
-		player.volume_db = -5.0
+		player.volume_db = -2.5
 	elif clip == "fire_lit":
-		player.volume_db = -2.0
+		player.volume_db = 0.0
 	else:
 		player.volume_db = 0.0
 	# TEMP TEST LOG — remove in CP6
