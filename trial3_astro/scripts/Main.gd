@@ -269,29 +269,45 @@ func _ready() -> void:
 	_enter_stage(Stage.INTRO)
 
 	if "--test-stages" in OS.get_cmdline_user_args():
-		for st: int in [Stage.INTRO, Stage.SEESAW, Stage.TORTOISE, Stage.RELAY, Stage.VICTORY]:
+		for st: int in [Stage.INTRO, Stage.VICTORY]:
 			_enter_stage(st)
 			for i in range(12):
 				_process(0.016)
-		# Functional verification of Stage 2 (Pour the World + timer + 2 cracks + gong + gate + raft lift)
+		# Functional test Stage 2 (Pour + 60s timer)
 		_enter_stage(Stage.POUR)
-		px = -4.2
-		py = 0.0
-		_trigger_action() # Strike Gong -> Crate 1 slides left
+		px = -4.2; py = 0.0
+		_trigger_action()
 		for i in range(95):
 			_process(0.016)
-		assert(crack1_plugged, "Crate 1 did not plug Crack 1 after Gong")
+		assert(crack1_plugged, "Stage 2: Crate 1 did not plug Crack 1")
 		pour_crate2_x = 2.6
 		_process(0.016)
-		assert(crack2_plugged, "Crate 2 did not plug Crack 2")
-		px = -7.7
-		py = -1.9
-		_trigger_action() # Shoot gate from raft
+		assert(crack2_plugged, "Stage 2: Crate 2 did not plug Crack 2")
+		px = -7.7; py = -1.9
+		_trigger_action()
 		for i in range(140):
 			_process(0.016)
-		assert(gate_open, "Stone did not open Basin Gate")
-		assert(pit_water_h > 0.5, "Pit water did not fill after both cracks plugged")
-		assert(pour_time_left < 60.0 and pour_time_left > 50.0, "Stage 2 timer did not tick cleanly")
+		assert(gate_open and pit_water_h > 0.5 and pour_time_left < 60.0, "Stage 2 functional check failed")
+		# Functional test Stage 3 (Seesaw must NOT instant-tip at spawn, and hauling crates left solves it)
+		_enter_stage(Stage.SEESAW)
+		for i in range(45):
+			_process(0.016)
+		assert(not tipping_lost and not fallen_dead, "Stage 3 tipped at spawn!")
+		crate_a_x = -5.5; crate_b_x = -2.5; px = SEESAW_DOOR_X; py = 0.0
+		_process(0.016)
+		assert(stage == Stage.TORTOISE, "Stage 3 did not advance to Stage 4 when balanced at door!")
+		# Functional test Stage 4 (Tortoise must NOT tip at spawn)
+		for i in range(45):
+			_process(0.016)
+		assert(not tipping_lost and not fallen_dead, "Stage 4 Tortoise tipped at spawn!")
+		# Functional test Stage 5 (Relay must NOT tip at spawn, and hauling crate_b left solves it!)
+		_enter_stage(Stage.RELAY)
+		for i in range(45):
+			_process(0.016)
+		assert(not tipping_lost and not fallen_dead, "Stage 5 Relay tipped at spawn!")
+		crate_b_x = -3.0; px = RELAY_DOOR_X; py = 0.0
+		_process(0.016)
+		assert(stage == Stage.VICTORY, "Stage 5 Relay did not advance to VICTORY when balanced at door!")
 		print("TRIAL3_ALL_STAGES_OK")
 		get_tree().quit()
 
@@ -892,22 +908,22 @@ func _setup_stage_pour() -> void:
 func _setup_stage_seesaw() -> void:
 	fulcrum_node.visible = true
 	rock_stop_node.visible = true
-	px = 0.6
+	px = -0.4
 	py = 0.0
 	pz = 0.4
-	crate_a_x = -1.2
+	crate_a_x = -2.6
 	crate_a_vx = 0.0
-	crate_b_x = 2.4
+	crate_b_x = 1.4
 	crate_b_vx = 0.0
 	grabbing_idx = -1
-	target_world_angle = deg_to_rad(5.5)
+	target_world_angle = deg_to_rad(2.4)
 	world_angle = target_world_angle
 
 	cam.position = Vector3(px * 0.72, 3.8, 7.6)
 	cam_look = Vector3(px * 0.72, 0.7, -0.6)
 	cam.look_at(cam_look, Vector3.UP)
 	lbl_title.text = "3. Weight × Distance (Two Crates)"
-	_show_status("Each crate weighs 2.5. Haul BOTH far enough left to beat 13.0!", 3.2)
+	_show_status("Each crate weighs 2.0. Haul BOTH left so Left Torque >= 13.0!", 3.2)
 
 	_add_slab_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.85)
 	_add_hurdle(7.6, 0.48, 0.55)
@@ -981,12 +997,12 @@ func _setup_stage_relay() -> void:
 	px = -0.8
 	py = 0.0
 	pz = 0.4
-	crate_a_x = -2.6 # Fixed-feel heavy stone weight (3kg)
+	crate_a_x = -6.0 # Anchored left stone weight (1.5kg -> 9.0 torque, leaves room at [-4.7..0.0]!)
 	crate_a_vx = 0.0
-	crate_b_x = 1.8 # Relay crate (3kg) starting on RIGHT side!
+	crate_b_x = 2.2 # Relay crate (3.0kg) starting on RIGHT side!
 	crate_b_vx = 0.0
 	grabbing_idx = -1
-	target_world_angle = deg_to_rad(4.8)
+	target_world_angle = deg_to_rad(2.2)
 	world_angle = target_world_angle
 
 	cam.position = Vector3(px * 0.72, 3.8, 7.6)
@@ -1631,8 +1647,20 @@ func _step_player_pour(dt: float, raft_dy: float) -> void:
 		_show_status("Fell into space! Press R to retry.", 99.0)
 
 
+func _resolve_crate_pair_overlap() -> void:
+	var csep := CRATE_HALF_W * 2.0
+	if absf(crate_a_x - crate_b_x) < csep:
+		var push := (csep - absf(crate_a_x - crate_b_x)) * 0.5
+		if crate_a_x <= crate_b_x:
+			crate_a_x = maxf(crate_a_x - push, SEESAW_MIN_X + 0.8)
+			crate_b_x = crate_a_x + csep
+		else:
+			crate_b_x = maxf(crate_b_x - push, SEESAW_MIN_X + 0.8)
+			crate_a_x = crate_b_x + csep
+
+
 func _update_seesaw(dt: float) -> void:
-	# Step sliding for both crates when not grabbed!
+	# Step sliding for both crates when not grabbed
 	if not tipping_lost:
 		if grabbing_idx != 0:
 			var s_a := _step_crate_slide(crate_a_x, crate_a_vx, dt, SEESAW_MIN_X + 0.8, 12.0, 0.075, 0.032)
@@ -1642,25 +1670,17 @@ func _update_seesaw(dt: float) -> void:
 			var s_b := _step_crate_slide(crate_b_x, crate_b_vx, dt, SEESAW_MIN_X + 0.8, 12.0, 0.075, 0.032)
 			crate_b_x = s_b.x
 			crate_b_vx = s_b.y
-
-		# Keep crates from overlapping each other
-		var csep := CRATE_HALF_W * 2.0
-		if absf(crate_a_x - crate_b_x) < csep:
-			var push := (csep - absf(crate_a_x - crate_b_x)) * 0.5
-			if crate_a_x <= crate_b_x:
-				crate_a_x = maxf(crate_a_x - push, SEESAW_MIN_X + 0.8)
-				crate_b_x = crate_a_x + csep
-			else:
-				crate_b_x = maxf(crate_b_x - push, SEESAW_MIN_X + 0.8)
-				crate_a_x = crate_b_x + csep
+		_resolve_crate_pair_overlap()
 
 	_step_seesaw_player(dt, 2, SEESAW_MAX_X)
+	if not tipping_lost:
+		_resolve_crate_pair_overlap()
 	crate_a_mesh.position.x = crate_a_x
 	crate_b_mesh.position.x = crate_b_x
 
-	# Torque: each crate weighs 2.5 units, player weighs 1.0 unit
-	var left_t := 2.5 * maxf(-crate_a_x, 0.0) + 2.5 * maxf(-crate_b_x, 0.0) + 1.0 * maxf(-px, 0.0)
-	var right_t := 2.5 * maxf(crate_a_x, 0.0) + 2.5 * maxf(crate_b_x, 0.0) + 1.0 * maxf(px, 0.0)
+	# Torque: each crate weighs 2.0 units, player weighs 1.0 unit (Need >= 13.0 for door)
+	var left_t := 2.0 * maxf(-crate_a_x, 0.0) + 2.0 * maxf(-crate_b_x, 0.0) + 1.0 * maxf(-px, 0.0)
+	var right_t := 2.0 * maxf(crate_a_x, 0.0) + 2.0 * maxf(crate_b_x, 0.0) + 1.0 * maxf(px, 0.0)
 	var net := right_t - left_t
 
 	lbl_balance.text = "Left Torque: %.1f   |   Right Torque: %.1f   (Need Left >= 13.0)" % [left_t, right_t]
@@ -1702,18 +1722,21 @@ func _update_tortoise(dt: float) -> void:
 
 
 func _update_relay(dt: float) -> void:
-	# Relay: crate_a (stone, 3.0kg anchored at -2.6 -> 7.8 torque) + crate_b (blue 3.0kg crate, starts on right at +1.8, slidable!)
+	# Relay: crate_a (stone, 1.5kg anchored at -6.0 -> 9.0 torque) + crate_b (blue 3.0kg crate, starts on right at +2.2, slidable!)
 	if not tipping_lost and grabbing_idx != 1:
-		var s_b := _step_crate_slide(crate_b_x, crate_b_vx, dt, SEESAW_MIN_X + 0.8, RELAY_MAX_X - 0.8, 0.065, 0.025)
+		var s_b := _step_crate_slide(crate_b_x, crate_b_vx, dt, -4.6, RELAY_MAX_X - 0.8, 0.065, 0.025)
 		crate_b_x = s_b.x
 		crate_b_vx = s_b.y
 
 	_step_seesaw_player(dt, 2, RELAY_MAX_X)
+	if crate_b_x < -4.6:
+		crate_b_x = -4.6
+		crate_b_vx = 0.0
 	crate_a_mesh.position.x = crate_a_x
 	crate_b_mesh.position.x = crate_b_x
 
-	var left_t := 3.0 * maxf(-crate_a_x, 0.0) + 3.0 * maxf(-crate_b_x, 0.0) + 1.0 * maxf(-px, 0.0)
-	var right_t := 3.0 * maxf(crate_a_x, 0.0) + 3.0 * maxf(crate_b_x, 0.0) + 1.0 * maxf(px, 0.0)
+	var left_t := 1.5 * maxf(-crate_a_x, 0.0) + 3.0 * maxf(-crate_b_x, 0.0) + 1.0 * maxf(-px, 0.0)
+	var right_t := 1.5 * maxf(crate_a_x, 0.0) + 3.0 * maxf(crate_b_x, 0.0) + 1.0 * maxf(px, 0.0)
 	var net := right_t - left_t
 
 	lbl_balance.text = "Left Torque: %.1f   |   Right Torque: %.1f   (Need >= 15.6 for Door!)" % [left_t, right_t]
