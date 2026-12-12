@@ -1,0 +1,66 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/DustSweepPanel.gd" id="1_dsp"]
+
+[node name="DustSweepPanel" type="CanvasLayer"]
+layer = 30
+script = ExtResource("1_dsp")
+
+[node name="DimRect" type="ColorRect" parent="."]
+offset_right = 640.0
+offset_bottom = 360.0
+mouse_filter = 0
+color = Color(0.02, 0.02, 0.04, 0)
+
+[node name="PanelBox" type="PanelContainer" parent="."]
+offset_left = 130.0
+offset_top = 55.0
+offset_right = 510.0
+offset_bottom = 305.0
+
+[node name="VBox" type="VBoxContainer" parent="PanelBox"]
+layout_mode = 2
+
+[node name="Header" type="HBoxContainer" parent="PanelBox/VBox"]
+layout_mode = 2
+
+[node name="HintLabel" type="Label" parent="PanelBox/VBox/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_font_sizes/font_size = 9
+text = "Drag broom to sweep the dust (0%)"
+
+[node name="CloseBtn" type="Button" parent="PanelBox/VBox/Header"]
+custom_minimum_size = Vector2(20, 18)
+layout_mode = 2
+focus_mode = 0
+theme_override_font_sizes/font_size = 9
+text = "X"
+
+[node name="PlayArea" type="Control" parent="PanelBox/VBox"]
+clip_contents = true
+custom_minimum_size = Vector2(360, 212)
+layout_mode = 2
+mouse_filter = 0
+
+[node name="ChitUnderlay" type="Sprite2D" parent="PanelBox/VBox/PlayArea"]
+position = Vector2(180, 124)
+
+[node name="ChitLight" type="PointLight2D" parent="PanelBox/VBox/PlayArea/ChitUnderlay"]
+enabled = false
+
+[node name="DustSprite" type="Sprite2D" parent="PanelBox/VBox/PlayArea"]
+position = Vector2(180, 114)
+
+[node name="BroomSprite" type="Sprite2D" parent="PanelBox/VBox/PlayArea"]
+position = Vector2(68, 152)
+scale = Vector2(1.5, 1.5)
+
+[node name="OverlayDraw" type="Control" parent="PanelBox/VBox/PlayArea"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2

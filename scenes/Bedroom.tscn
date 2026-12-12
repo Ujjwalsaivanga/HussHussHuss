@@ -1,0 +1,19 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/Bedroom.gd" id="1_bed"]
+[ext_resource type="PackedScene" path="res://scenes/Player.tscn" id="2_player"]
+[ext_resource type="PackedScene" path="res://scenes/Cat.tscn" id="3_cat"]
+
+[node name="Bedroom" type="Node2D"]
+script = ExtResource("1_bed")
+
+[node name="RoomWorld" type="Node2D" parent="."]
+
+[node name="Player" parent="." instance=ExtResource("2_player")]
+position = Vector2(492, 188)
+
+[node name="Cat" parent="." instance=ExtResource("3_cat")]
+position = Vector2(458, 182)
+
+[node name="Camera2D" type="Camera2D" parent="."]
+position = Vector2(320, 180)

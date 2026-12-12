@@ -1,0 +1,19 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/Kitchen.gd" id="1_kitchen"]
+[ext_resource type="PackedScene" path="res://scenes/Player.tscn" id="2_player"]
+[ext_resource type="PackedScene" path="res://scenes/Cat.tscn" id="3_cat"]
+
+[node name="Kitchen" type="Node2D"]
+script = ExtResource("1_kitchen")
+
+[node name="RoomWorld" type="Node2D" parent="."]
+
+[node name="Player" parent="." instance=ExtResource("2_player")]
+position = Vector2(74, 186)
+
+[node name="Cat" parent="." instance=ExtResource("3_cat")]
+position = Vector2(108, 180)
+
+[node name="Camera2D" type="Camera2D" parent="."]
+position = Vector2(320, 180)

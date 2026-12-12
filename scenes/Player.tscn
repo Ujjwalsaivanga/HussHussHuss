@@ -1,0 +1,38 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scripts/Player.gd" id="1_player"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_foot"]
+size = Vector2(16, 10)
+
+[node name="Player" type="CharacterBody2D"]
+collision_layer = 1
+collision_mask = 1
+script = ExtResource("1_player")
+
+[node name="Shadow" type="Sprite2D" parent="."]
+z_index = -1
+
+[node name="Sprite2D" type="Sprite2D" parent="."]
+position = Vector2(0, -38)
+
+[node name="HeldTorch" type="Sprite2D" parent="."]
+visible = false
+position = Vector2(12, -28)
+scale = Vector2(0.18, 0.18)
+
+[node name="TorchLight" type="PointLight2D" parent="."]
+position = Vector2(12, -36)
+enabled = false
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+position = Vector2(0, -5)
+shape = SubResource("RectangleShape2D_foot")
+
+[node name="FlashlightCone" type="PointLight2D" parent="."]
+position = Vector2(0, -26)
+enabled = false
+
+[node name="AmbientGlow" type="PointLight2D" parent="."]
+position = Vector2(0, -24)
+enabled = false

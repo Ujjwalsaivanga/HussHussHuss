@@ -11,20 +11,25 @@ config_version=5
 [application]
 
 config/name="The Butterfly Effect"
-run/main_scene="res://tests/audio_test.tscn"
-config/features=PackedStringArray("4.4", "GL Compatibility")
+run/main_scene="res://scenes/Attic.tscn"
+config/features=PackedStringArray("4.8", "GL Compatibility")
 
 [autoload]
 
 AudioManager="*res://src/audio/AudioManager.gd"
 StoryAudio="*res://src/audio/StoryAudio.gd"
+GameState="*res://scripts/GameState.gd"
 
 [display]
 
-window/size/viewport_width=1280
-window/size/viewport_height=720
+window/size/viewport_width=640
+window/size/viewport_height=360
+window/size/mode=3
+window/stretch/mode="viewport"
+window/stretch/scale_mode="integer"
 
 [rendering]
 
+textures/canvas_textures/default_texture_filter=0
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"

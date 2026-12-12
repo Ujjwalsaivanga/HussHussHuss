@@ -1,0 +1,38 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/Attic.gd" id="1_attic"]
+[ext_resource type="PackedScene" path="res://scenes/Player.tscn" id="2_player"]
+[ext_resource type="PackedScene" path="res://scenes/Cat.tscn" id="3_cat"]
+[ext_resource type="Script" path="res://scripts/AtticClutter.gd" id="4_clutter"]
+
+[node name="Attic" type="Node2D"]
+script = ExtResource("1_attic")
+
+[node name="RoomWorld" type="Node2D" parent="."]
+
+[node name="WallDecorLayer" type="Node2D" parent="RoomWorld"]
+z_index = -9
+
+[node name="CanvasModulate" type="CanvasModulate" parent="."]
+color = Color(0.015, 0.02, 0.06, 1)
+
+[node name="HolderLight" type="PointLight2D" parent="."]
+position = Vector2(64, 264)
+enabled = false
+
+[node name="ChitWorldLight" type="PointLight2D" parent="."]
+position = Vector2(246, 148)
+enabled = false
+
+[node name="Player" parent="." instance=ExtResource("2_player")]
+position = Vector2(438, 162)
+darkness_light_enabled = true
+
+[node name="Cat" parent="." instance=ExtResource("3_cat")]
+position = Vector2(470, 156)
+
+[node name="AtticClutter" type="Node" parent="."]
+script = ExtResource("4_clutter")
+
+[node name="Camera2D" type="Camera2D" parent="."]
+position = Vector2(320, 180)
