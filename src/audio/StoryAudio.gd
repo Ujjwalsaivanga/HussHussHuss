@@ -73,10 +73,12 @@ func on_diary_page_turn() -> void:
 func on_task_open() -> void:
 	AudioManager.SetTaskPanelOpen(true)
 	AudioManager.PlaySFX("ui", "interact")
+	AudioManager.EnterPuzzleMusic()
 
 
 func on_task_close() -> void:
 	AudioManager.SetTaskPanelOpen(false)
+	AudioManager.ExitPuzzleMusic()
 
 
 func on_task_success() -> void:

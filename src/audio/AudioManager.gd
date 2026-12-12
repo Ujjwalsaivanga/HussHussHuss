@@ -47,6 +47,7 @@ var _stream_cache: Dictionary = {}
 # Track base Music bus volume and task panel ducking state
 var _music_base_db: float = MUSIC_VOLUME_DB
 var _task_panel_open: bool = false
+var _pre_puzzle_music_state: String = "stop"
 
 
 func _ready() -> void:
@@ -193,7 +194,7 @@ func PlayMusic(state: String) -> void:
 		StopAllMusic()
 		return
 
-	if state not in ["calm", "unsettling", "chase"]:
+	if state not in ["calm", "unsettling", "chase", "puzzle"]:
 		push_warning("audio: unknown music state '%s'" % state)
 		return
 
@@ -202,9 +203,20 @@ func PlayMusic(state: String) -> void:
 		return
 
 	var path: String = "res://assets/audio/music/%s.ogg" % state
+	if not _stream_cache.has(path) and not ResourceLoader.exists(path):
+		var wav_path: String = "res://assets/audio/music/%s.wav" % state
+		if _stream_cache.has(wav_path) or ResourceLoader.exists(wav_path):
+			path = wav_path
 	var stream: AudioStream = _load_stream(path)
 	if stream == null:
 		return
+
+	if stream is AudioStreamWAV:
+		var wav_stream := stream as AudioStreamWAV
+		if wav_stream.loop_mode == AudioStreamWAV.LOOP_DISABLED:
+			wav_stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			wav_stream.loop_begin = 0
+			wav_stream.loop_end = int(round(wav_stream.get_length() * float(wav_stream.mix_rate)))
 
 	var prev_state: String = _current_music_state
 	_kill_music_tween()
@@ -301,8 +313,28 @@ func SetTaskPanelOpen(open: bool) -> void:
 func StopAllMusic() -> void:
 	_kill_music_tween()
 	_current_music_state = "stop"
+	_pre_puzzle_music_state = "stop"
 	if _music_player != null:
 		_music_player.stop()
+
+
+func EnterPuzzleMusic() -> void:
+	if _current_music_state == "chase":
+		return
+	if _current_music_state != "puzzle":
+		_pre_puzzle_music_state = _current_music_state
+	PlayMusic("puzzle")
+
+
+func ExitPuzzleMusic() -> void:
+	if _current_music_state != "puzzle":
+		return
+	var restore_state: String = _pre_puzzle_music_state
+	_pre_puzzle_music_state = "stop"
+	if restore_state.is_empty() or restore_state == "stop":
+		StopAllMusic()
+	else:
+		PlayMusic(restore_state)
 
 
 func StopAllSFX() -> void:

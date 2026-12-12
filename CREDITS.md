@@ -9,6 +9,7 @@
 | `assets/audio/music/calm.ogg` | _User-supplied_ | _TBD_ | Early-game warm theme |
 | `assets/audio/music/unsettling.ogg` | _User-supplied_ | _TBD_ | Mid-game tension theme |
 | `assets/audio/music/chase.ogg` | _User-supplied_ | _TBD_ | High-tension chase theme |
+| `assets/audio/music/puzzle.wav` | Project-generated (Python synthesis) | CC0 / Original | Cheeky, tangy puzzle / minigame loop |
 | `assets/audio/sfx/ui/{interact,success,fail,tick}.wav` | Project-generated (Python synthesis) | CC0 / Original | UI & chase timer SFX |
 | `assets/audio/sfx/world/{miniature_tilt,fire_lit,fire_crackle,glass_shatter,door_open,knock,light_flicker}.wav` | Project-generated (Python synthesis) | CC0 / Original | World & environmental SFX |
 | `assets/audio/sfx/story/{room_rumble,chit_shimmer,evil_laugh,clang,rumble,gravity_restore}.wav` | Project-generated (Python synthesis) | CC0 / Original | Story, transition & horror beat SFX |
