@@ -256,6 +256,8 @@ func PlaySFX(category: String, clip: String) -> void:
 
 	player.bus = CATEGORY_TO_BUS[key]
 	player.stream = stream
+	# TEMP TEST LOG — remove in CP6
+	print("[AudioManager] PlaySFX(%s,%s) → %s" % [category, clip, path])
 	player.play()
 
 
