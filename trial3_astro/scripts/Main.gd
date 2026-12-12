@@ -120,6 +120,8 @@ var pit_water_h := 0.0
 var water_drained := false
 var raft_mesh: MeshInstance3D
 var raft_y := -2.05
+var pour_time_left := 60.0
+var pour_timed_out := false
 var stones: Array[Dictionary] = []
 var dust_puffs: Array[Dictionary] = []
 
@@ -267,10 +269,29 @@ func _ready() -> void:
 	_enter_stage(Stage.INTRO)
 
 	if "--test-stages" in OS.get_cmdline_user_args():
-		for st: int in [Stage.INTRO, Stage.POUR, Stage.SEESAW, Stage.TORTOISE, Stage.RELAY, Stage.VICTORY]:
+		for st: int in [Stage.INTRO, Stage.SEESAW, Stage.TORTOISE, Stage.RELAY, Stage.VICTORY]:
 			_enter_stage(st)
 			for i in range(12):
 				_process(0.016)
+		# Functional verification of Stage 2 (Pour the World + timer + 2 cracks + gong + gate + raft lift)
+		_enter_stage(Stage.POUR)
+		px = -4.2
+		py = 0.0
+		_trigger_action() # Strike Gong -> Crate 1 slides left
+		for i in range(95):
+			_process(0.016)
+		assert(crack1_plugged, "Crate 1 did not plug Crack 1 after Gong")
+		pour_crate2_x = 2.6
+		_process(0.016)
+		assert(crack2_plugged, "Crate 2 did not plug Crack 2")
+		px = -7.7
+		py = -1.9
+		_trigger_action() # Shoot gate from raft
+		for i in range(140):
+			_process(0.016)
+		assert(gate_open, "Stone did not open Basin Gate")
+		assert(pit_water_h > 0.5, "Pit water did not fill after both cracks plugged")
+		assert(pour_time_left < 60.0 and pour_time_left > 50.0, "Stage 2 timer did not tick cleanly")
 		print("TRIAL3_ALL_STAGES_OK")
 		get_tree().quit()
 
@@ -556,7 +577,9 @@ func _enter_stage(new_stage: int) -> void:
 	tipping_lost = false
 	grabbing_idx = -1
 	grabbing_pour_c2 = false
+	pour_timed_out = false
 	lbl_balance.text = ""
+	lbl_balance.add_theme_color_override("font_color", Color("#ffe196"))
 	lbl_status.text = ""
 	status_t = 0.0
 	player_node.visible = (stage != Stage.VICTORY)
@@ -747,15 +770,17 @@ func _setup_stage_pour() -> void:
 	pit_water_h = 0.0
 	water_drained = false
 	raft_y = -2.05
+	pour_time_left = 60.0
+	pour_timed_out = false
 
 	cam.position = Vector3(px * 0.72, 3.8, 7.6)
 	cam_look = Vector3(px * 0.72, 0.7, -0.6)
 	cam.look_at(cam_look, Vector3.UP)
-	lbl_title.text = "2. Pour the World (Two Cracks)"
-	_show_status("Plug BOTH cracks first, then shoot the Basin Gate from the Raft!", 3.0)
+	lbl_title.text = "2. Pour the World (Two Cracks • Timed)"
+	_show_status("60s! Plug BOTH cracks first, then shoot Gate from the Raft!", 3.0)
 
-	_add_slab_block(-12.0, -9.2, 3.0, 4.1)
-	_add_slab_block(-9.2, -5.6, -2.2, 0.9)
+	_add_slab_block(-12.2, -9.8, 1.85, 3.0)
+	_add_slab_block(-9.8, -5.6, -2.2, 0.9)
 	_add_slab_block(-5.6, -2.5, 0.0, 1.1)
 	_add_slab_block(-1.3, 1.5, 0.0, 1.1)
 	_add_slab_block(2.7, 11.8, 0.0, 1.1)
@@ -801,9 +826,9 @@ func _setup_stage_pour() -> void:
 
 	pit_water_mesh = MeshInstance3D.new()
 	var pwm := BoxMesh.new()
-	pwm.size = Vector3(3.55, 1.0, SLAB_DEPTH - 0.15)
+	pwm.size = Vector3(4.15, 1.0, SLAB_DEPTH - 0.15)
 	pit_water_mesh.mesh = pwm
-	pit_water_mesh.material_override = _pixel_mat(tex_water, Vector3(2.5, 2, 1), Color.WHITE, true)
+	pit_water_mesh.material_override = _pixel_mat(tex_water, Vector3(2.8, 2, 1), Color.WHITE, true)
 	pit_water_mesh.visible = false
 	stage_root.add_child(pit_water_mesh)
 
@@ -812,7 +837,7 @@ func _setup_stage_pour() -> void:
 	rm.size = Vector3(2.6, 0.28, 2.0)
 	raft_mesh.mesh = rm
 	raft_mesh.material_override = _pixel_mat(tex_plank, Vector3(2, 1, 1))
-	raft_mesh.position = Vector3(-7.4, raft_y, 0.0)
+	raft_mesh.position = Vector3(-7.7, raft_y, 0.0)
 	stage_root.add_child(raft_mesh)
 
 	pour_crate1_mesh = MeshInstance3D.new()
@@ -860,7 +885,7 @@ func _setup_stage_pour() -> void:
 	door_sp.pixel_size = 0.062
 	door_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	door_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	door_sp.position = Vector3(-10.6, 3.0 + 18.0 * door_sp.pixel_size, -0.35)
+	door_sp.position = Vector3(-11.0, 1.85 + 18.0 * door_sp.pixel_size, -0.35)
 	stage_root.add_child(door_sp)
 
 
@@ -1045,7 +1070,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _trigger_action() -> void:
-	if stage == Stage.POUR and not fallen_dead:
+	if stage == Stage.POUR and not fallen_dead and not pour_timed_out:
+		var sep := CRATE_HALF_W + PLAYER_HALF_W
 		if absf(px - (-4.4)) < 1.8 and absf(py) < 1.3:
 			gong_dir = 1 if gong_dir != 1 else -1
 			gong_ring_t = 1.0
@@ -1055,6 +1081,12 @@ func _trigger_action() -> void:
 			_host_audio("gong")
 			var dir_lbl := "LEFT" if gong_dir == 1 else "RIGHT"
 			_show_status("Gong struck! World leans %s!" % dir_lbl, 1.8)
+		elif not crack2_plugged and absf(px - pour_crate2_x) <= sep + 0.65 and py < 1.1:
+			# Grabbing/handling Crate 2: do NOT misfire stone at the gate!
+			return
+		elif not crack1_plugged and absf(px - pour_crate1_x) <= sep + 0.65 and py < 1.1:
+			# Near Crate 1: do NOT misfire stone at the gate!
+			return
 		else:
 			_shoot_stone_auto()
 
@@ -1111,7 +1143,7 @@ func _process(delta: float) -> void:
 
 	if status_t > 0.0:
 		status_t -= dt
-		if status_t <= 0.0 and not fallen_dead and not tipping_lost:
+		if status_t <= 0.0 and not fallen_dead and not tipping_lost and not pour_timed_out:
 			lbl_status.text = ""
 
 	if shake_t > 0.0:
@@ -1348,6 +1380,26 @@ func _update_intro(dt: float) -> void:
 
 
 func _update_pour(dt: float) -> void:
+	if not pour_timed_out and not fallen_dead and not water_drained:
+		pour_time_left = maxf(pour_time_left - dt, 0.0)
+		if pour_time_left <= 0.0:
+			pour_timed_out = true
+			player_node.trigger_surprised()
+			_host_audio("fail")
+			puzzle_failed.emit("pour_timeout")
+			_show_status("TIME'S UP! Floodgate froze! Press R to retry.", 99.0)
+
+	var c1_txt := "OK" if crack1_plugged else "OPEN"
+	var c2_txt := "OK" if crack2_plugged else "OPEN"
+	var g_txt := "OPEN" if gate_open else "SHUT"
+	lbl_balance.text = "TIME: %.1fs   |   Crack 1: [%s]   Crack 2: [%s]   Gate: [%s]" % [pour_time_left, c1_txt, c2_txt, g_txt]
+	if pour_time_left <= 10.0:
+		lbl_balance.add_theme_color_override("font_color", Color("#ff6b6b"))
+	elif pour_time_left <= 25.0:
+		lbl_balance.add_theme_color_override("font_color", Color("#ffb84d"))
+	else:
+		lbl_balance.add_theme_color_override("font_color", Color("#ffe196"))
+
 	if gong_ring_t > 0.0:
 		gong_ring_t = maxf(gong_ring_t - dt * 1.4, 0.0)
 		gong_ring_mesh.visible = gong_ring_t > 0.0
@@ -1358,7 +1410,7 @@ func _update_pour(dt: float) -> void:
 
 	# Crate 1 slides smoothly into Crack 1 (-1.9) when Gong tilts LEFT (world_angle > 0)
 	if not crack1_plugged:
-		var s1 := _step_crate_slide(pour_crate1_x, pour_crate1_vx, dt, -2.5, 1.4, 0.05, 0.02)
+		var s1 := _step_crate_slide(pour_crate1_x, pour_crate1_vx, dt, -2.5, 0.88, 0.05, 0.02)
 		pour_crate1_x = s1.x
 		pour_crate1_vx = s1.y
 		if pour_crate1_x <= -1.35:
@@ -1400,7 +1452,7 @@ func _update_pour(dt: float) -> void:
 		var sy: float = st["y"]
 		var sp: Sprite3D = st["node"]
 		sp.position = Vector3(sx, sy, 0.35)
-		if not gate_open and absf(sx - 6.2) < 0.7 and sy >= 0.0 and sy <= 2.2:
+		if not gate_open and sx >= 5.75 and sx <= 6.75 and sy >= -0.2 and sy <= 2.3:
 			gate_open = true
 			gate_mesh.visible = false
 			target_world_angle = deg_to_rad(4.2)
@@ -1440,10 +1492,10 @@ func _update_pour(dt: float) -> void:
 					puzzle_failed.emit("water_drained")
 					_show_status("Water drained through an open crack! Plug BOTH first. [R]", 99.0)
 			else:
-				pit_water_h = minf(pit_water_h + 2.6 * dt, 4.25)
+				pit_water_h = minf(pit_water_h + 1.85 * dt, 2.35)
 				pit_water_mesh.visible = pit_water_h > 0.05
 				pit_water_mesh.scale.y = pit_water_h
-				pit_water_mesh.position = Vector3(-7.4, -2.2 + pit_water_h * 0.5, 0.0)
+				pit_water_mesh.position = Vector3(-7.7, -2.2 + pit_water_h * 0.5, 0.0)
 
 		var sw: float = 6.3 - water_flow_x
 		if sw > 0.05 and basin_water_level > 0.02:
@@ -1461,17 +1513,18 @@ func _update_pour(dt: float) -> void:
 
 	_step_player_pour(dt, raft_dy)
 
-	if not fallen_dead and absf(px - (-10.6)) < 1.0 and absf(py - 3.0) < 1.2:
+	if not fallen_dead and not pour_timed_out and absf(px - (-11.0)) < 1.0 and absf(py - 1.85) < 1.2:
 		_host_audio("success")
 		stage_completed.emit(Stage.POUR)
 		_enter_stage(Stage.SEESAW)
 
 
 func _step_player_pour(dt: float, raft_dy: float) -> void:
-	if fallen_dead:
-		pvy -= GRAVITY * dt
-		px += pvx * dt
-		py += pvy * dt
+	if fallen_dead or pour_timed_out:
+		if fallen_dead:
+			pvy -= GRAVITY * dt
+			px += pvx * dt
+			py += pvy * dt
 		return
 
 	var mv := _get_move_x()
@@ -1499,11 +1552,11 @@ func _step_player_pour(dt: float, raft_dy: float) -> void:
 		_spawn_dust()
 
 	pvy -= GRAVITY * dt
-	var nx := clampf(px + pvx * dt, -11.6, 11.1)
+	var nx := clampf(px + pvx * dt, -11.8, 11.1)
 	var ny := py + pvy * dt
 
-	if nx < -9.2 + PLAYER_HALF_W and py < 2.75 and px >= -9.2 + PLAYER_HALF_W:
-		nx = -9.2 + PLAYER_HALF_W
+	if nx < -9.8 + PLAYER_HALF_W and py < 1.65 and px >= -9.8 + PLAYER_HALF_W:
+		nx = -9.8 + PLAYER_HALF_W
 	if nx > -5.6 - PLAYER_HALF_W and py < -0.15 and px <= -5.6 - PLAYER_HALF_W:
 		nx = -5.6 - PLAYER_HALF_W
 	if not gate_open and nx > 5.8 and px <= 5.8 and py < 1.8:
@@ -1511,11 +1564,11 @@ func _step_player_pour(dt: float, raft_dy: float) -> void:
 
 	if not crack1_plugged and py < 1.05 and absf(nx - pour_crate1_x) < sep:
 		if px >= pour_crate1_x:
-			pour_crate1_x = clampf(nx - sep, -2.5, 1.4)
+			pour_crate1_x = clampf(nx - sep, -2.5, 0.88)
 			pour_crate1_vx = minf(pvx, -1.0)
 			nx = pour_crate1_x + sep
 		else:
-			pour_crate1_x = clampf(nx + sep, -2.5, 1.4)
+			pour_crate1_x = clampf(nx + sep, -2.5, 0.88)
 			pour_crate1_vx = maxf(pvx, 1.0)
 			nx = pour_crate1_x - sep
 
@@ -1534,10 +1587,10 @@ func _step_player_pour(dt: float, raft_dy: float) -> void:
 			nx = pour_crate2_x - sep
 
 	var floor_y := -99.0
-	if nx >= -12.0 and nx <= -9.2 and py >= 2.6:
-		floor_y = 3.0
-	elif nx > -9.2 and nx < -5.6:
-		if nx >= -8.7 and nx <= -6.1 and py >= raft_y + 0.02:
+	if nx >= -12.2 and nx <= -9.8 and py >= 1.55:
+		floor_y = 1.85
+	elif nx > -9.8 and nx < -5.6:
+		if nx >= -9.0 and nx <= -6.4 and py >= raft_y + 0.02:
 			floor_y = raft_y + 0.14
 		else:
 			floor_y = -2.2
@@ -1811,7 +1864,7 @@ func _step_seesaw_player(dt: float, crate_count: int, max_x: float) -> void:
 
 
 func _update_context_prompt() -> void:
-	if fallen_dead or tipping_lost or stage == Stage.VICTORY:
+	if fallen_dead or tipping_lost or pour_timed_out or stage == Stage.VICTORY:
 		lbl_context.text = ""
 		return
 	match stage:
@@ -1829,9 +1882,9 @@ func _update_context_prompt() -> void:
 				lbl_context.text = "[E / Click] Ring Gong"
 			elif grabbing_pour_c2:
 				lbl_context.text = "Grabbing Blue Crate"
-			elif not crack2_plugged and absf(px - pour_crate2_x) <= CRATE_HALF_W + PLAYER_HALF_W + 0.35 and py < 0.45:
+			elif not crack2_plugged and absf(px - pour_crate2_x) <= CRATE_HALF_W + PLAYER_HALF_W + 0.5 and py < 0.45:
 				lbl_context.text = "Push / Hold [E] Grab"
-			elif not gate_open and px > -9.0 and px < -5.8 and py < 0.0:
+			elif not gate_open and ((px > -9.8 and px < -5.6 and py < 0.2) or (crack1_plugged and crack2_plugged)):
 				lbl_context.text = "[E / Click] Shoot Gate"
 			else:
 				lbl_context.text = ""
