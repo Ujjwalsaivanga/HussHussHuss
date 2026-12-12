@@ -1,46 +1,41 @@
 # Drop-In Integration Guide (`ujjwal` branch — *The Butterfly Effect*)
 
-This module follows the exact folder convention, renderer (`4.4`, `GL Compatibility`, `1280x720`), and audio subsystem (`AudioManager` + `StoryAudio` autoloads) of the `ujjwal` branch.
+This module matches the `ujjwal` branch's folder structure (`src/` + `assets/sprites/miniature/`), renderer (`4.4`, `GL Compatibility`, `1280x720`), and audio system (`AudioManager` + `StoryAudio` autoloads).
 
-## Zero-Conflict Folder Mapping
+## Copy Folders Into `ujjwal` Root
+- `assets/sprites/miniature/` -> `assets/sprites/miniature/` (zero filename conflicts)
+- `src/miniature/` -> `src/miniature/`
 
-Copy both folders directly into the `ujjwal` repo root (`HUSSHUSS2/`):
-- `assets/sprites/miniature/` -> `assets/sprites/miniature/` (zero filename collision with `attic_bg.png`, `bedroom_bg.png`, `girl_sprite.png`, `cat_sprite.png`)
-- `src/miniature/` -> `src/miniature/` (`MiniaturePuzzle.tscn`, `MiniaturePuzzle.gd`, `MiniatureTaskModal.tscn`, `MiniatureTaskModal.gd`, `LivelyBot.gd`, `SfxSynth.gd`)
+## Standalone Per-Level Scenes (Place Any Level Anywhere!)
 
-## AudioManager & StoryAudio Auto-Wiring
+Every puzzle is available **both** as a standalone 3D scene (`levels/`) and as a ready-to-drop 2D Among-Us-style overlay modal (`modals/`):
 
-When mounted in `ujjwal` (where `/root/AudioManager` & `/root/StoryAudio` autoloads exist), `MiniaturePuzzle` automatically plays the real project `.wav` cues and bus ducking:
-- Modal Open / Close -> `StoryAudio.on_task_open()` / `on_task_close()` (`-4 dB` Music ducking)
-- Stage 1 Relic Ripple -> `AudioManager.PlaySFX("story", "chit_shimmer")`
-- Gong Tilt -> `StoryAudio.on_miniature_tilt()` (`world/miniature_tilt` + `story/room_rumble`)
-- Plug Crack / Grab -> `AudioManager.PlaySFX("ui", "interact")`
-- Gate Break -> `AudioManager.PlaySFX("world", "door_open")`
-- Stage 2 Countdown (`<= 10s`) -> `AudioManager.PlaySFX("ui", "tick")`
-- Walk / Jump -> `AudioManager.PlaySFX("footsteps", "player_run")` (throttled `0.28s`, priority `2`)
-- Stage Cleared -> `StoryAudio.on_task_success()`
-- Tipped / Drained / Timeout / Void -> `StoryAudio.on_task_fail()` (+ `story/rumble` on capsize)
-- Standalone (without `AudioManager`): automatically uses `MiniatureSfxSynth`.
+| Puzzle | Standalone 3D Scene | 2D Task Overlay Modal |
+|---|---|---|
+| 1. First Ripple (Inverted) | `res://src/miniature/levels/Level1_InvertedIntro.tscn` | `res://src/miniature/modals/Modal_Level1_InvertedIntro.tscn` |
+| 2. Floodgate Chain (60s) | `res://src/miniature/levels/Level2_PourTheWorld.tscn` | `res://src/miniature/modals/Modal_Level2_PourTheWorld.tscn` |
+| 3. Counterbalance Seesaw | `res://src/miniature/levels/Level3_SeesawBalance.tscn` | `res://src/miniature/modals/Modal_Level3_SeesawBalance.tscn` |
+| 4. Walking Tortoise | `res://src/miniature/levels/Level4_TortoiseCounterweight.tscn` | `res://src/miniature/modals/Modal_Level4_TortoiseCounterweight.tscn` |
+| 5. Far Threshold Relay | `res://src/miniature/levels/Level5_RelayBridge.tscn` | `res://src/miniature/modals/Modal_Level5_RelayBridge.tscn` |
+| Full 5-Level Sequence | `res://src/miniature/MiniaturePuzzle.tscn` | `res://src/miniature/MiniatureTaskModal.tscn` |
 
-## Launch from Any 2D Room (`E - Interact`)
+In `single_level_mode = true` (already enabled on all `levels/` and `modals/`), clearing that single puzzle immediately emits `puzzle_completed` / `task_completed` instead of advancing to the next stage, and hides `[1]..[5]` stage-skip hotkeys.
+
+## Example: Trigger Any Single Level in Any 2D Room (`E - Interact`)
 
 ```gdscript
-const MiniatureModalScene := preload("res://src/miniature/MiniatureTaskModal.tscn")
+const PourTaskModal := preload("res://src/miniature/modals/Modal_Level2_PourTheWorld.tscn")
 
-var _modal: MiniatureTaskModal
-var _saved_state: Dictionary = {}
+var _task_modal: MiniatureTaskModal
 
-func _open_miniature_task() -> void:
-	if _modal == null:
-		_modal = MiniatureModalScene.instantiate()
-		add_child(_modal)
-		_modal.task_completed.connect(_on_miniature_done)
-		_modal.task_closed.connect(_on_miniature_closed)
-		_modal.stage_completed.connect(_on_stage_done)
-		if not _saved_state.is_empty():
-			_modal.apply_state(_saved_state)
-	_modal.open_task(true) # true = mirrored A/D controls
+func _on_sink_interact() -> void:
+	if _task_modal == null:
+		_task_modal = PourTaskModal.instantiate()
+		add_child(_task_modal)
+		_task_modal.task_completed.connect(_on_sink_fixed)
+	_task_modal.open_task(true) # true = mirrored A/D controls
 
-func _on_miniature_closed() -> void:
-	_saved_state = _modal.get_state()
+func _on_sink_fixed() -> void:
+	# Reward item, clue, or story trigger
+	pass
 ```

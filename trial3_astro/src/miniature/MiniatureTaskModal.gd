@@ -9,10 +9,13 @@ signal caption_emitted(text: String)
 @export var open_on_ready := false
 @export var mirrored_controls := true
 @export var auto_close_on_win_sec := 0.0
+@export var level_stage: MiniaturePuzzle.Stage = MiniaturePuzzle.Stage.INTRO
+@export var single_level_mode := false
 
 @onready var root_control: Control = $Root
 @onready var sub_viewport: SubViewport = $Root/Panel/Margin/VBox/ViewportContainer/SubViewport
 @onready var puzzle: MiniaturePuzzle = $Root/Panel/Margin/VBox/ViewportContainer/SubViewport/MiniaturePuzzle
+@onready var lbl_title: Label = $Root/Panel/Margin/VBox/Header/TitleLabel
 @onready var lbl_caption: Label = $Root/Panel/Margin/VBox/Footer/CaptionLabel
 @onready var btn_reset: Button = $Root/Panel/Margin/VBox/Header/ResetButton
 @onready var btn_close: Button = $Root/Panel/Margin/VBox/Header/CloseButton
@@ -24,8 +27,14 @@ var _win_timer := -1.0
 func _ready() -> void:
 	puzzle.standalone_hud = false
 	puzzle.manage_camera = true
+	puzzle.single_level_mode = single_level_mode
+	puzzle.initial_stage = level_stage
+	if single_level_mode or level_stage != MiniaturePuzzle.Stage.INTRO:
+		puzzle._enter_stage(level_stage)
 	puzzle.set_mirrored(mirrored_controls)
 	puzzle.set_puzzle_active(false)
+	if single_level_mode:
+		lbl_title.text = puzzle.get_stage_title(level_stage) + " — THE BUTTERFLY EFFECT"
 
 	if puzzle.hud_canvas != null:
 		puzzle.hud_canvas.visible = false
@@ -43,7 +52,7 @@ func _ready() -> void:
 		var st := get_state()
 		assert(st.has("stage"))
 		close_task()
-		print("TRIAL3_MODAL_OK")
+		print("TRIAL3_MODAL_OK stage=%d single=%s" % [int(st["stage"]), str(single_level_mode)])
 		get_tree().quit()
 		return
 
@@ -101,7 +110,9 @@ func close_task() -> void:
 
 func reset_task() -> void:
 	_win_timer = -1.0
-	if puzzle.stage != MiniaturePuzzle.Stage.VICTORY:
+	if puzzle.single_level_mode:
+		puzzle._enter_stage(puzzle.initial_stage)
+	elif puzzle.stage != MiniaturePuzzle.Stage.VICTORY:
 		puzzle._enter_stage(puzzle.stage)
 	else:
 		puzzle._enter_stage(MiniaturePuzzle.Stage.INTRO)

@@ -7,15 +7,17 @@ signal puzzle_failed(reason: String)
 signal puzzle_closed
 signal caption_emitted(text: String)
 
+enum Stage { INTRO, POUR, SEESAW, TORTOISE, RELAY, VICTORY }
+enum IntroPhase { FIND_CHIT, CHIT_RIPPLE, GO_TO_TREE, STEP_TOP, DONE_WAIT }
+
 @export var standalone_hud := true
 @export var manage_camera := true
 @export var mirrored_controls := true
 @export var puzzle_active := true
 @export var hud_layer := 10
 @export var use_main_game_audio := true
-
-enum Stage { INTRO, POUR, SEESAW, TORTOISE, RELAY, VICTORY }
-enum IntroPhase { FIND_CHIT, CHIT_RIPPLE, GO_TO_TREE, STEP_TOP, DONE_WAIT }
+@export var initial_stage: Stage = Stage.INTRO
+@export var single_level_mode := false
 
 const WALK_SPEED := 7.0
 const JUMP_VEL := 9.4
@@ -279,6 +281,30 @@ func apply_state(data: Dictionary) -> void:
 	set_mirrored(mirrored_controls)
 
 
+func get_stage_title(st: int) -> String:
+	match st:
+		Stage.INTRO:
+			return "1. First Ripple — Inverted World"
+		Stage.POUR:
+			return "2. Floodgate Chain (60s)"
+		Stage.SEESAW:
+			return "3. Counterbalance — Weight × Distance"
+		Stage.TORTOISE:
+			return "4. Walking Counterweight — Patience"
+		Stage.RELAY:
+			return "5. Far Threshold — Relay Bridge"
+		_:
+			return "Miniature World Balanced!"
+
+
+func configure_single_level(target_stage: Stage, mirrored: bool = mirrored_controls) -> void:
+	initial_stage = target_stage
+	single_level_mode = true
+	mirrored_controls = mirrored
+	if is_inside_tree():
+		_enter_stage(initial_stage)
+
+
 func _ready() -> void:
 	tex_crate = _resolve_tex("crate.png")
 	tex_gong = _resolve_tex("gong.png")
@@ -303,9 +329,10 @@ func _ready() -> void:
 	_build_hud()
 	if cam != null:
 		cam.current = manage_camera
-	_enter_stage(Stage.INTRO)
+	_enter_stage(initial_stage)
 
 	if "--test-stages" in OS.get_cmdline_user_args():
+		single_level_mode = false
 		for st: int in [Stage.INTRO, Stage.VICTORY]:
 			_enter_stage(st)
 			for i in range(12):
@@ -345,7 +372,19 @@ func _ready() -> void:
 		crate_b_x = -3.0; px = RELAY_DOOR_X; py = 0.0
 		_process(0.016)
 		assert(stage == Stage.VICTORY, "Stage 5 Relay did not advance to VICTORY!")
+		# Verify single_level_mode isolates one stage and completes cleanly on its own
+		single_level_mode = true
+		initial_stage = Stage.SEESAW
+		_enter_stage(Stage.SEESAW)
+		crate_a_x = -5.5; crate_b_x = -2.5; px = SEESAW_DOOR_X; py = 0.0
+		_process(0.016)
+		assert(stage == Stage.VICTORY, "Single-level mode did not finish cleanly!")
 		print("TRIAL3_ALL_STAGES_OK")
+		get_tree().quit()
+	elif "--test-single-scene" in OS.get_cmdline_user_args():
+		for i in range(10):
+			_process(0.016)
+		print("SINGLE_LEVEL_OK stage=%d single=%s" % [stage, str(single_level_mode)])
 		get_tree().quit()
 
 
@@ -485,7 +524,7 @@ func _build_hud() -> void:
 	lbl_title = _make_label(Vector2(20, 14), Vector2(460, 32), 20, Color("#fbf3e4"), hud_canvas)
 	lbl_stages = _make_label(Vector2(560, 14), Vector2(700, 26), 14, Color("#b8cbe6"), hud_canvas)
 	lbl_stages.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	lbl_stages.text = "[1] Intro  [2] Pour  [3] Seesaw  [4] Tortoise  [5] Relay  [R] Reset"
+	lbl_stages.text = "[R] Reset" if single_level_mode else "[1] Intro  [2] Pour  [3] Seesaw  [4] Tortoise  [5] Relay  [R] Reset"
 
 	lbl_balance = _make_label(Vector2(240, 48), Vector2(800, 28), 16, Color("#ffe196"), hud_canvas)
 	lbl_balance.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -613,7 +652,9 @@ func _refresh_stage_hint() -> void:
 		Stage.RELAY:
 			lbl_hint.text = "Move: A/D (%s)  •  Jump: Space  •  Haul Blue Crate LEFT to counterbalance!  •  Cam: C  •  Reset: R" % tag
 		Stage.VICTORY:
-			lbl_hint.text = "1: Intro  •  2: Pour  •  3: Seesaw  •  4: Tortoise  •  5: Relay Bridge"
+			lbl_hint.text = "[R] Replay Puzzle" if single_level_mode else "1: Intro  •  2: Pour  •  3: Seesaw  •  4: Tortoise  •  5: Relay Bridge"
+	if lbl_stages != null:
+		lbl_stages.text = "[R] Reset" if single_level_mode else "[1] Intro  [2] Pour  [3] Seesaw  [4] Tortoise  [5] Relay  [R] Reset"
 
 
 func _enter_stage(new_stage: int) -> void:
@@ -1081,8 +1122,12 @@ func _setup_stage_victory() -> void:
 	rock_stop_node.visible = false
 	cam.position = Vector3(0.0, 5.2, 12.0)
 	cam.look_at(Vector3(0.0, 0.5, 0.0), Vector3.UP)
-	lbl_title.text = "Miniature World Balanced!"
-	lbl_status.text = "Every tiny shift echoed across the miniature.\nPress [1]–[5] to replay any puzzle."
+	if single_level_mode:
+		lbl_title.text = "Puzzle Complete!"
+		lbl_status.text = "Miniature stabilized.\nPress [R] to replay."
+	else:
+		lbl_title.text = "Miniature World Balanced!"
+		lbl_status.text = "Every tiny shift echoed across the miniature.\nPress [1]–[5] to replay any puzzle."
 
 	_add_slab_block(-7.0, 7.0, 0.0, 0.9)
 	var door_sp := Sprite3D.new()
@@ -1100,17 +1145,24 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_1:
-				_enter_stage(Stage.INTRO)
+				if not single_level_mode:
+					_enter_stage(Stage.INTRO)
 			KEY_2:
-				_enter_stage(Stage.POUR)
+				if not single_level_mode:
+					_enter_stage(Stage.POUR)
 			KEY_3:
-				_enter_stage(Stage.SEESAW)
+				if not single_level_mode:
+					_enter_stage(Stage.SEESAW)
 			KEY_4:
-				_enter_stage(Stage.TORTOISE)
+				if not single_level_mode:
+					_enter_stage(Stage.TORTOISE)
 			KEY_5:
-				_enter_stage(Stage.RELAY)
+				if not single_level_mode:
+					_enter_stage(Stage.RELAY)
 			KEY_R:
-				if stage != Stage.VICTORY:
+				if single_level_mode:
+					_enter_stage(initial_stage)
+				elif stage != Stage.VICTORY:
 					_enter_stage(stage)
 			KEY_SPACE, KEY_W, KEY_UP:
 				if stage != Stage.INTRO:
@@ -1307,6 +1359,18 @@ func _step_crate_slide(cx: float, cvx: float, dt: float, min_x: float, max_x: fl
 	return Vector2(cx, cvx)
 
 
+func _finish_current_stage(completed_st: int, next_st: int) -> void:
+	_host_audio("success")
+	stage_completed.emit(completed_st)
+	if single_level_mode:
+		_enter_stage(Stage.VICTORY)
+		puzzle_completed.emit()
+	else:
+		_enter_stage(next_st)
+		if next_st == Stage.VICTORY:
+			puzzle_completed.emit()
+
+
 func _update_intro(dt: float) -> void:
 	if is_instance_valid(intro_chit_node) and intro_chit_node.visible:
 		intro_chit_node.position.y = 0.42 + sin(elapsed * 3.2) * 0.09
@@ -1344,8 +1408,7 @@ func _update_intro(dt: float) -> void:
 	if intro_phase == IntroPhase.DONE_WAIT:
 		intro_done_t += dt
 		if intro_done_t >= 1.5:
-			stage_completed.emit(Stage.INTRO)
-			_enter_stage(Stage.POUR)
+			_finish_current_stage(Stage.INTRO, Stage.POUR)
 		return
 
 	var vx_in := _get_move_x()
@@ -1572,9 +1635,7 @@ func _update_pour(dt: float) -> void:
 	_step_player_pour(dt, raft_dy)
 
 	if not fallen_dead and not pour_timed_out and absf(px - (-11.0)) < 1.0 and absf(py - 1.85) < 1.2:
-		_host_audio("success")
-		stage_completed.emit(Stage.POUR)
-		_enter_stage(Stage.SEESAW)
+		_finish_current_stage(Stage.POUR, Stage.SEESAW)
 
 
 func _step_player_pour(dt: float, raft_dy: float) -> void:
@@ -1728,9 +1789,7 @@ func _update_seesaw(dt: float) -> void:
 	_apply_seesaw_tilt(net, 2.2, "Right side tipped! Haul both crates LEFT! [R]", dt)
 
 	if not tipping_lost and not fallen_dead and absf(px - SEESAW_DOOR_X) < 0.85 and absf(py) < 1.0:
-		_host_audio("success")
-		stage_completed.emit(Stage.SEESAW)
-		_enter_stage(Stage.TORTOISE)
+		_finish_current_stage(Stage.SEESAW, Stage.TORTOISE)
 
 
 func _update_tortoise(dt: float) -> void:
@@ -1766,9 +1825,7 @@ func _update_tortoise(dt: float) -> void:
 	_apply_seesaw_tilt(net, 2.4, "You rushed ahead of the Tortoise and tipped! [R]", dt)
 
 	if not tipping_lost and not fallen_dead and absf(px - SEESAW_DOOR_X) < 0.85 and absf(py) < 1.0:
-		_host_audio("success")
-		stage_completed.emit(Stage.TORTOISE)
-		_enter_stage(Stage.RELAY)
+		_finish_current_stage(Stage.TORTOISE, Stage.RELAY)
 
 
 func _update_relay(dt: float) -> void:
@@ -1792,10 +1849,7 @@ func _update_relay(dt: float) -> void:
 	_apply_seesaw_tilt(net, 2.2, "Too far right before hauling the Blue Crate LEFT! [R]", dt)
 
 	if not tipping_lost and not fallen_dead and absf(px - RELAY_DOOR_X) < 0.85 and absf(py) < 1.0:
-		_host_audio("success")
-		stage_completed.emit(Stage.RELAY)
-		_enter_stage(Stage.VICTORY)
-		puzzle_completed.emit()
+		_finish_current_stage(Stage.RELAY, Stage.VICTORY)
 
 
 func _apply_seesaw_tilt(net: float, capsize_net: float, tip_msg: String, dt: float) -> void:
