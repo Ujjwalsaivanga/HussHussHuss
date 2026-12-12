@@ -15,6 +15,8 @@ const CART_INTERACT_RADIUS := 42.0
 const CART_TARGET_POS := Vector2(512.0, 204.0)
 const CART_TARGET_SIZE := Vector2(68.0, 78.0)
 const CUPBOARD_INTERACT_POS := Vector2(512.0, 190.0)
+const BOX_CLICK_RECT := Rect2(482.0, 62.0, 42.0, 34.0)
+const CUPBOARD_CLICK_RECT := Rect2(484.0, 62.0, 56.0, 108.0)
 
 var _tex := {}
 var _fp_frames: Array[Texture2D] = []
@@ -44,6 +46,9 @@ var _cart_wobble_time: float = 0.0
 var _climb_side: Vector2 = Vector2.RIGHT
 var _cart_jump_tween: Tween
 var _cart_snap_tween: Tween
+var _cupboard_box_top: Sprite2D
+var _cupboard_box_mat: ShaderMaterial
+var _box_cutscene: BoxCutscenePanel
 
 
 func _ready() -> void:
@@ -110,6 +115,7 @@ func _ready() -> void:
 
 	_spawn_world_torch()
 	_setup_light_panel()
+	_setup_cupboard_box()
 	_update_y_sort()
 
 	if _backdrop != null:
@@ -208,12 +214,22 @@ func _process(delta: float) -> void:
 	if _cart != null and is_instance_valid(_cart) and player != null:
 		var near_cart := player.global_position.distance_to(_cart.global_position) <= CART_INTERACT_RADIUS
 		if _cart_outline != null:
-			_cart_outline.visible = near_cart and not _cart_jumping
+			_cart_outline.visible = near_cart and not _cart_jumping and not on_cart
 		if _grab_icon != null:
 			_grab_icon.visible = _cart_grabbed
 			_grab_icon.position.x = -14.0 if player.sprite.flip_h else 14.0
 		if on_cart:
 			player.z_index = _cart.z_index + 1
+
+	if _cupboard_box_mat != null:
+		if _modal_open or _is_box_collected():
+			_cupboard_box_mat.set_shader_parameter("outline_alpha", 0.0)
+		elif _can_open_cupboard_box():
+			_cupboard_box_mat.set_shader_parameter("outline_alpha", 1.0)
+		elif _cart_at_cupboard():
+			_cupboard_box_mat.set_shader_parameter("outline_alpha", 0.45 + 0.30 * sin(_fp_anim_time * 5.0))
+		else:
+			_cupboard_box_mat.set_shader_parameter("outline_alpha", 0.0)
 
 
 func _physics_process(delta: float) -> void:
@@ -407,7 +423,7 @@ func _play_cart_roll(delta: float) -> void:
 
 func _play_cart_sfx_if_present(clip: String) -> void:
 	var path := "res://assets/audio/sfx/world/%s.wav" % clip
-	if FileAccess.file_exists(ProjectSettings.globalize_path(path)):
+	if ResourceLoader.exists(path):
 		_play_sfx("world", clip)
 
 
@@ -530,10 +546,14 @@ func _get_room_interactable() -> Dictionary:
 		return {}
 	if _cart_grabbed and _cart != null:
 		return {"type": "cart", "label": "Release E to let go"}
+	if on_cart and _cart != null and not _cart_jumping:
+		if _can_open_cupboard_box():
+			return {"type": "cupboard_box", "label": "E / Click - Pick up Mother's Box   |   Space: Jump Down"}
+		return {"type": "cart", "label": "Space: jump down"}
 	if _cart != null and not _cart_jumping and player.global_position.distance_to(_cart.global_position) <= CART_INTERACT_RADIUS:
-		return {"type": "cart", "label": "Space: jump down" if on_cart else "E: grab   Space: climb"}
-	if not on_cart and player.global_position.distance_to(room_world.to_global(CUPBOARD_INTERACT_POS)) <= 48.0:
-		return {"type": "cupboard_box", "label": "E: inspect cupboard box"}
+		return {"type": "cart", "label": "E: grab   Space: climb"}
+	if not on_cart and not _is_box_collected() and player.global_position.distance_to(room_world.to_global(CUPBOARD_INTERACT_POS)) <= 48.0:
+		return {"type": "cupboard_box", "label": "E - Inspect Cupboard Box"}
 	if _world_torch != null and is_instance_valid(_world_torch) and not _picking_up:
 		if player.global_position.distance_to(_world_torch.global_position) <= 44.0:
 			return {"type": "pickup_torch", "label": "E - Pick up Unlit Torch"}
@@ -552,16 +572,136 @@ func _on_room_interact(data: Dictionary) -> void:
 	if t == "cart":
 		_start_cart_grab()
 	elif t == "cupboard_box":
-		var gs := _get_game_state()
-		if gs != null:
-			if bool(gs.cart_placed):
-				gs.say("Girl", "I can reach the cupboard box now.")
-			else:
-				gs.say("Girl", "Too high to reach.")
+		_interact_cupboard_box()
 	elif t == "pickup_torch":
 		_pickup_world_torch()
 	elif t == "use_fireplace":
 		_interact_fireplace()
+
+
+func _setup_cupboard_box() -> void:
+	if room_world == null:
+		return
+	var cupboard_body := room_world.get_node_or_null("Prop_cupboard_box") as StaticBody2D
+	if cupboard_body == null:
+		return
+	var cupboard_spr: Sprite2D = null
+	for child in cupboard_body.get_children():
+		if child is Sprite2D and child.z_index == 0 and child.texture != null:
+			cupboard_spr = child as Sprite2D
+			break
+	if cupboard_spr == null or cupboard_spr.texture == null:
+		return
+
+	var src := cupboard_spr.texture.get_image()
+	if src == null or src.is_empty():
+		return
+	var w := src.get_width()
+	var h := src.get_height()
+	var base_img := src.duplicate() as Image
+	var box_img := Image.create(w, h + 3, false, Image.FORMAT_RGBA8)
+
+	for y in range(mini(14, h)):
+		for x in range(mini(32, w)):
+			var col := src.get_pixel(x, y)
+			var is_green_ivy := col.a > 0.08 and col.g > col.r and col.g > col.b
+			if col.a > 0.08 and not is_green_ivy:
+				box_img.set_pixel(x, y + 3, col)
+				base_img.set_pixel(x, y, Color(0.0, 0.0, 0.0, 0.0))
+
+	cupboard_spr.texture = ImageTexture.create_from_image(base_img)
+
+	_cupboard_box_mat = _make_outline_mat()
+	_cupboard_box_top = Sprite2D.new()
+	_cupboard_box_top.name = "CupboardBoxTop"
+	_cupboard_box_top.texture = ImageTexture.create_from_image(box_img)
+	_cupboard_box_top.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_cupboard_box_top.position = cupboard_spr.position + Vector2(0.0, -1.5)
+	_cupboard_box_top.material = _cupboard_box_mat
+	_cupboard_box_top.z_index = 1
+	_cupboard_box_top.visible = not _is_box_collected()
+	cupboard_body.add_child(_cupboard_box_top)
+
+
+func _is_box_collected() -> bool:
+	var gs := _get_game_state()
+	return gs != null and bool(gs.box_collected)
+
+
+func _cart_at_cupboard() -> bool:
+	return _cart_is_placed() or _cart_in_target()
+
+
+func _can_open_cupboard_box() -> bool:
+	var gs := _get_game_state()
+	return gs != null and int(gs.story_step) >= 4 and not bool(gs.box_collected) and on_cart and _cart_at_cupboard()
+
+
+func _interact_cupboard_box() -> void:
+	var gs := _get_game_state()
+	if gs == null:
+		return
+	if bool(gs.box_collected):
+		_play_sfx("ui", "interact")
+		gs.say("Girl", "I already took Mother's box from the cupboard.")
+	elif _can_open_cupboard_box():
+		_open_box_cutscene()
+	elif int(gs.story_step) < 4:
+		_play_sfx("ui", "interact")
+		gs.say("Girl", "Everything's upside down — I can't reach up there.")
+	elif _cart_at_cupboard() and not on_cart:
+		_play_sfx("ui", "interact")
+		gs.say("Girl", "The cart is in place — press Space near the cart to climb up and reach the box!")
+	else:
+		_play_sfx("ui", "interact")
+		gs.say("Girl", "It's too high on top of the cupboard. Grab the cart (E), push it over, and climb up (Space).")
+
+
+func _open_box_cutscene() -> void:
+	if _box_cutscene != null and is_instance_valid(_box_cutscene):
+		return
+	_play_sfx("ui", "interact")
+	set_modal_open(true)
+	if _cupboard_box_top != null:
+		_cupboard_box_top.visible = false
+	_box_cutscene = BoxCutscenePanel.new()
+	_box_cutscene.alert_triggered.connect(_on_box_cutscene_alert)
+	_box_cutscene.cutscene_finished.connect(_on_box_cutscene_finished)
+	add_child(_box_cutscene)
+
+
+func _on_box_cutscene_alert() -> void:
+	trigger_camera_shake(0.38, 4.5)
+	var sa := get_node_or_null("/root/StoryAudio")
+	if sa != null and sa.has_method("on_sink_leak_alert"):
+		sa.on_sink_leak_alert()
+	else:
+		_play_sfx("story", "room_rumble")
+		_play_sfx("world", "sink_leak")
+
+
+func _on_box_cutscene_finished() -> void:
+	_box_cutscene = null
+	on_cart = false
+	if player != null:
+		player.visual_height_offset = 0.0
+		if player.shadow_sprite != null:
+			player.shadow_sprite.position = Vector2.ZERO
+		if _cart != null and is_instance_valid(_cart):
+			player.global_position = _clamp_to_walkable(_cart.global_position + _climb_side * 32.0)
+	set_modal_open(false)
+	_update_y_sort()
+
+	var gs := _get_game_state()
+	if gs != null:
+		gs.box_collected = true
+		gs.add_item("moms_box")
+		gs.set_held_item("moms_box")
+		gs.sink_leak_active = true
+		if int(gs.story_step) < 5:
+			gs.set_story_step(5)
+		gs.set_objective("Go to the Kitchen and fix the leaking sink.")
+		gs.say("Girl", "A pipe burst in the Kitchen! I need to check the sink.")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -579,6 +719,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _on_room_click_custom(room_local_pos: Vector2) -> bool:
+	if not _is_box_collected() and (BOX_CLICK_RECT.has_point(room_local_pos) or CUPBOARD_CLICK_RECT.has_point(room_local_pos)):
+		_interact_cupboard_box()
+		return true
+
 	if _world_torch != null and is_instance_valid(_world_torch) and not _picking_up:
 		if room_local_pos.distance_to(_world_torch.position + Vector2(0.0, -18.0)) <= 24.0:
 			if player != null and player.global_position.distance_to(_world_torch.global_position) <= 56.0:

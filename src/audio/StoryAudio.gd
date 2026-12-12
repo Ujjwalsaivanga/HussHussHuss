@@ -65,6 +65,17 @@ func on_box_open() -> void:
 	AudioManager.PlaySFX("world", "door_open")
 
 
+func on_sink_leak_alert() -> void:
+	AudioManager.PlaySFX("story", "room_rumble")
+	AudioManager.PlaySFX("world", "sink_leak")
+	AudioManager.PlayMusic("unsettling")
+
+
+func on_sink_fixed() -> void:
+	AudioManager.PlaySFX("world", "sink_fixed")
+	AudioManager.PlaySFX("ui", "success")
+
+
 func on_diary_page_turn() -> void:
 	pass  # no dedicated asset; silent per audio-checklist.md
 

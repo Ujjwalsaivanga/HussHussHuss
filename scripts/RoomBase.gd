@@ -59,6 +59,7 @@ var _inv_tex_4: Texture2D
 var _inv_tex_5: Texture2D
 var _inv_tex_broom: Texture2D
 var _inv_tex_chit: Texture2D
+var _inv_tex_box: Texture2D
 var _missing_assets: Array[String] = []
 var _gravity_tween: Tween
 var _shake_timer: float = 0.0
@@ -87,11 +88,21 @@ func _play_sfx(category: String, clip: String) -> void:
 func _ensure_music_started() -> void:
 	var am := get_node_or_null("/root/AudioManager")
 	if am != null and am.get("_current_music_state") == "stop":
+		var gs := _get_game_state()
+		if gs != null and int(gs.story_step) >= 5 and am.has_method("PlayMusic"):
+			am.PlayMusic("unsettling")
+			return
 		var sa := get_node_or_null("/root/StoryAudio")
 		if sa != null and sa.has_method("on_game_start"):
 			sa.on_game_start()
 		elif am.has_method("PlayMusic"):
 			am.PlayMusic("calm")
+
+
+func trigger_camera_shake(duration: float = 0.28, amp: float = 4.0) -> void:
+	_shake_duration = maxf(duration, 0.05)
+	_shake_amp = maxf(amp, 0.0)
+	_shake_timer = _shake_duration
 
 
 func get_room_id() -> String:
@@ -460,6 +471,7 @@ func _build_minimal_hud() -> void:
 	_inv_tex_5 = Player._load_tex("res://assets/items/torch_5.png")
 	_inv_tex_broom = Player._load_tex("res://assets/attic/broom_0.png")
 	_inv_tex_chit = Player._load_tex("res://assets/attic/chit.png")
+	_inv_tex_box = Player._load_tex("res://assets/living/moms_box.png")
 
 	_room_label = Label.new()
 	_room_label.position = Vector2(8.0, 6.0)
@@ -578,6 +590,9 @@ func _refresh_inventory_slot() -> void:
 	elif not bool(gs.lamp_puzzle_solved) and gs.has_item("chit_riddle"):
 		_inv_slot_icon.texture = _inv_tex_chit
 		_inv_slot_tag.text = "Riddle"
+	elif held == "moms_box" or gs.has_item("moms_box"):
+		_inv_slot_icon.texture = _inv_tex_box
+		_inv_slot_tag.text = "Box"
 	elif held == "clean_broom" or gs.has_item("clean_broom"):
 		_inv_slot_icon.texture = _inv_tex_broom
 		_inv_slot_tag.text = "Broom"
