@@ -1,6 +1,7 @@
 [gd_scene load_steps=2 format=3]
 
-[ext_resource type="Script" path="res://scripts/Main.gd" id="1_t4"]
+[ext_resource type="PackedScene" path="res://scenes/SubPuzzle_SmallBeginnings.tscn" id="1_sub"]
 
 [node name="Main" type="Node3D"]
-script = ExtResource("1_t4")
+
+[node name="SubPuzzle_SmallBeginnings" parent="." instance=ExtResource("1_sub")]

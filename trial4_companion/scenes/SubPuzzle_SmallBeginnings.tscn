@@ -1,0 +1,312 @@
+[gd_scene load_steps=29 format=3]
+
+[ext_resource type="Script" path="res://scripts/SubPuzzleSmallBeginnings.gd" id="1_sub"]
+[ext_resource type="Texture2D" path="res://assets/sprites/gong.png" id="2_gong"]
+[ext_resource type="Texture2D" path="res://assets/sprites/exit_door.png" id="3_door"]
+
+[sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_sky"]
+sky_top_color = Color(0.0352941, 0.0666667, 0.141176, 1)
+sky_horizon_color = Color(0.117647, 0.211765, 0.368627, 1)
+ground_bottom_color = Color(0.0235294, 0.0392157, 0.0941176, 1)
+ground_horizon_color = Color(0.0862745, 0.14902, 0.278431, 1)
+
+[sub_resource type="Sky" id="Sky_bg"]
+sky_material = SubResource("ProceduralSkyMaterial_sky")
+
+[sub_resource type="Environment" id="Environment_world"]
+background_mode = 2
+sky = SubResource("Sky_bg")
+ambient_light_source = 2
+ambient_light_color = Color(0.72, 0.82, 0.98, 1)
+ambient_light_energy = 0.55
+glow_enabled = true
+glow_intensity = 0.45
+glow_bloom = 0.22
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_needle"]
+top_radius = 0.14
+bottom_radius = 1.05
+height = 2.6
+radial_segments = 16
+
+[sub_resource type="SphereMesh" id="SphereMesh_sun"]
+radius = 0.95
+height = 1.9
+
+[sub_resource type="SphereMesh" id="SphereMesh_moon"]
+radius = 0.65
+height = 1.3
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_hull"]
+top_radius = 13.4
+bottom_radius = 1.7
+height = 2.2
+radial_segments = 24
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_left_rock"]
+top_radius = 6.42
+bottom_radius = 5.35
+height = 1.45
+radial_segments = 24
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_left_grass"]
+top_radius = 6.5
+bottom_radius = 6.54
+height = 0.2
+radial_segments = 24
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_chasm_rock"]
+top_radius = 2.48
+bottom_radius = 2.05
+height = 1.06
+radial_segments = 20
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_chasm_grass"]
+top_radius = 2.55
+bottom_radius = 2.58
+height = 0.12
+radial_segments = 20
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_mid_rock"]
+top_radius = 0.7
+bottom_radius = 0.54
+height = 1.9
+radial_segments = 16
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_mid_grass"]
+top_radius = 0.76
+bottom_radius = 0.78
+height = 0.2
+radial_segments = 16
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_peak_rock"]
+top_radius = 2.15
+bottom_radius = 1.8
+height = 3.7
+radial_segments = 20
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_peak_grass"]
+top_radius = 2.2
+bottom_radius = 2.24
+height = 0.2
+radial_segments = 20
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_spire"]
+top_radius = 0.08
+bottom_radius = 0.55
+height = 3.2
+radial_segments = 6
+
+[sub_resource type="BoxMesh" id="BoxMesh_waterfall"]
+size = Vector3(0.45, 5.5, 2.2)
+
+[sub_resource type="BoxMesh" id="BoxMesh_basin_water"]
+size = Vector3(2.7, 1.6, 1.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_gate"]
+size = Vector3(0.26, 1.8, 2.2)
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_pedestal"]
+top_radius = 0.22
+bottom_radius = 0.3
+height = 0.36
+radial_segments = 12
+
+[sub_resource type="SphereMesh" id="SphereMesh_pebble"]
+radius = 0.14
+height = 0.28
+
+[sub_resource type="TorusMesh" id="TorusMesh_gong_ring"]
+inner_radius = 0.55
+outer_radius = 0.8
+
+[sub_resource type="BoxMesh" id="BoxMesh_unit"]
+size = Vector3(1, 1, 1)
+
+[sub_resource type="BoxMesh" id="BoxMesh_fire_pit"]
+size = Vector3(5, 1, 2.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ice"]
+size = Vector3(1.3, 1.3, 1.6)
+
+[sub_resource type="BoxMesh" id="BoxMesh_obsidian"]
+size = Vector3(5, 0.34, 2.4)
+
+[sub_resource type="BoxMesh" id="BoxMesh_ramp"]
+size = Vector3(4.2, 0.24, 2)
+
+[sub_resource type="BoxMesh" id="BoxMesh_cat_pad"]
+size = Vector3(1.1, 0.08, 1.8)
+
+[sub_resource type="BoxMesh" id="BoxMesh_lock"]
+size = Vector3(0.7, 0.14, 1.2)
+
+[node name="SubPuzzle_SmallBeginnings" type="Node3D"]
+script = ExtResource("1_sub")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_world")
+
+[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.866025, -0.353553, 0.353553, 0, 0.707107, 0.707107, -0.5, -0.612372, 0.612372, 4, 12, 8)
+light_color = Color(1, 0.952941, 0.858824, 1)
+light_energy = 1.45
+shadow_enabled = true
+
+[node name="DroneCamera" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.945519, 0.325568, 0, -0.325568, 0.945519, -5.2, 4.4, 8.8)
+fov = 52.0
+
+[node name="WorldBase" type="Node3D" parent="."]
+
+[node name="BalanceNeedle" type="MeshInstance3D" parent="WorldBase"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 0.7, 0, -4.75, 0)
+mesh = SubResource("CylinderMesh_needle")
+
+[node name="SunOrb" type="MeshInstance3D" parent="WorldBase"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 8.2, -8.5)
+mesh = SubResource("SphereMesh_sun")
+
+[node name="MoonOrb" type="MeshInstance3D" parent="WorldBase"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -14, 7.6, -8.5)
+mesh = SubResource("SphereMesh_moon")
+
+[node name="WorldPivot" type="Node3D" parent="."]
+
+[node name="StageRoot" type="Node3D" parent="WorldPivot"]
+
+[node name="EarthHull" type="MeshInstance3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 0.24, 1.5, -2.35, 0)
+mesh = SubResource("CylinderMesh_hull")
+
+[node name="LeftMesa" type="Node3D" parent="WorldPivot/StageRoot"]
+
+[node name="Rock" type="MeshInstance3D" parent="WorldPivot/StageRoot/LeftMesa"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 0.31, -5, -0.925, 0)
+mesh = SubResource("CylinderMesh_left_rock")
+
+[node name="GrassCap" type="MeshInstance3D" parent="WorldPivot/StageRoot/LeftMesa"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 0.32, -5, -0.1, 0)
+mesh = SubResource("CylinderMesh_left_grass")
+
+[node name="ChasmMesa" type="Node3D" parent="WorldPivot/StageRoot"]
+
+[node name="Rock" type="MeshInstance3D" parent="WorldPivot/StageRoot/ChasmMesa"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 0.78, 4, -2.85, 0)
+mesh = SubResource("CylinderMesh_chasm_rock")
+
+[node name="GrassCap" type="MeshInstance3D" parent="WorldPivot/StageRoot/ChasmMesa"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 0.8, 4, -2.26, 0)
+mesh = SubResource("CylinderMesh_chasm_grass")
+
+[node name="MidMesa" type="Node3D" parent="WorldPivot/StageRoot"]
+
+[node name="Rock" type="MeshInstance3D" parent="WorldPivot/StageRoot/MidMesa"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 2.4, 7.05, -1.15, 0)
+mesh = SubResource("CylinderMesh_mid_rock")
+
+[node name="GrassCap" type="MeshInstance3D" parent="WorldPivot/StageRoot/MidMesa"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 2.45, 7.05, -0.1, 0)
+mesh = SubResource("CylinderMesh_mid_grass")
+
+[node name="PeakMesa" type="Node3D" parent="WorldPivot/StageRoot"]
+
+[node name="Rock" type="MeshInstance3D" parent="WorldPivot/StageRoot/PeakMesa"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 0.86, 12.65, 0.35, 0)
+mesh = SubResource("CylinderMesh_peak_rock")
+
+[node name="GrassCap" type="MeshInstance3D" parent="WorldPivot/StageRoot/PeakMesa"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 0.88, 12.65, 2.3, 0)
+mesh = SubResource("CylinderMesh_peak_grass")
+
+[node name="IceSpireL1" type="MeshInstance3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.6, 1.5, -0.8)
+mesh = SubResource("CylinderMesh_spire")
+
+[node name="IceSpireL2" type="MeshInstance3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(0.85, 0, 0, 0, 0.72, 0, 0, 0, 0.85, -11.2, 1.05, 0.7)
+mesh = SubResource("CylinderMesh_spire")
+
+[node name="IceSpireR1" type="MeshInstance3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(1, 0, 0, 0, 1.15, 0, 0, 0, 1, 14.9, 3.8, -0.7)
+mesh = SubResource("CylinderMesh_spire")
+
+[node name="IceSpireR2" type="MeshInstance3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(0.8, 0, 0, 0, 0.78, 0, 0, 0, 0.8, 14.5, 3.3, 0.8)
+mesh = SubResource("CylinderMesh_spire")
+
+[node name="WaterfallLeft" type="MeshInstance3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.8, -2.5, 0)
+visible = false
+mesh = SubResource("BoxMesh_waterfall")
+
+[node name="WaterfallRight" type="MeshInstance3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 15.2, -0.2, 0)
+visible = false
+mesh = SubResource("BoxMesh_waterfall")
+
+[node name="BasinWater" type="MeshInstance3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1.35, -9.85, 0.8, 0)
+mesh = SubResource("BoxMesh_basin_water")
+
+[node name="BasinGate" type="MeshInstance3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.4, 0.9, 0)
+mesh = SubResource("BoxMesh_gate")
+
+[node name="PebblePedestal" type="MeshInstance3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.3, 0.18, 0.3)
+mesh = SubResource("CylinderMesh_pedestal")
+
+[node name="TinyPebble" type="MeshInstance3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.3, 0.44, 0.3)
+mesh = SubResource("SphereMesh_pebble")
+
+[node name="GongSprite" type="Sprite3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.2, 1.35, -0.7)
+pixel_size = 0.045
+texture_filter = 0
+texture = ExtResource("2_gong")
+
+[node name="GongRing" type="MeshInstance3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.2, 0.08, -0.7)
+visible = false
+mesh = SubResource("TorusMesh_gong_ring")
+
+[node name="FireStream" type="MeshInstance3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(1, 0, 0, 0, 0.26, 0, 0, 0, 2.5, -8.1, 0.13, 0)
+visible = false
+mesh = SubResource("BoxMesh_unit")
+
+[node name="FirePit" type="MeshInstance3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 0.72, 4, -2.2, 0)
+visible = false
+mesh = SubResource("BoxMesh_fire_pit")
+
+[node name="IceBlock" type="MeshInstance3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.8, 0.65, 0)
+mesh = SubResource("BoxMesh_ice")
+
+[node name="ObsidianBridge" type="MeshInstance3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4, -0.17, 0)
+visible = false
+mesh = SubResource("BoxMesh_obsidian")
+
+[node name="RampPivot" type="Node3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(0.942755, 0.333487, 0, -0.333487, 0.942755, 0, 0, 0, 1, 8.5, 1.15, 0)
+
+[node name="RampPlank" type="MeshInstance3D" parent="WorldPivot/StageRoot/RampPivot"]
+mesh = SubResource("BoxMesh_ramp")
+
+[node name="CatPad" type="MeshInstance3D" parent="WorldPivot/StageRoot/RampPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.45, 0.14, 0)
+mesh = SubResource("BoxMesh_cat_pad")
+
+[node name="LockSwitch" type="MeshInstance3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11, 2.46, 0)
+mesh = SubResource("BoxMesh_lock")
+
+[node name="ExitDoor" type="Sprite3D" parent="WorldPivot/StageRoot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 12.6, 3.21, -0.3)
+pixel_size = 0.045
+texture_filter = 0
+texture = ExtResource("3_door")
