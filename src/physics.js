@@ -141,11 +141,6 @@ export function updatePhysics(state, keys, dt) {
       player.onGround = false;
     }
 
-    if (!player.onGround) {
-      player.vy += 760 * dt;
-      player.y += player.vy * dt;
-    }
-
     const floors = [HOUSE.atticFloorY, HOUSE.bedroomFloorY, HOUSE.groundFloorY];
     let nearest = floors[0];
     let bestDist = Math.abs(feetY - nearest);
@@ -167,6 +162,15 @@ export function updatePhysics(state, keys, dt) {
       playerCx <= state.stool.x + state.stool.w
     ) {
       targetFloorY = HOUSE.groundFloorY - state.stool.h;
+    }
+
+    if (player.y + player.h < targetFloorY) {
+      player.onGround = false;
+    }
+
+    if (!player.onGround) {
+      player.vy += 760 * dt;
+      player.y += player.vy * dt;
     }
 
     if (player.y + player.h >= targetFloorY) {
