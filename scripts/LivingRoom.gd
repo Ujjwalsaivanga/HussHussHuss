@@ -7,6 +7,14 @@ const KITCHEN_DOOR_POS := Vector2(592.0, 156.0)
 const FIREPLACE_POS := Vector2(320.0, 152.0)
 const FIREPLACE_INTERACT_POS := Vector2(320.0, 166.0)
 const TORCH_PICKUP_POS := Vector2(284.0, 162.0)
+const CART_TEXTURE_PATH := "res://assets/living/cart.png"
+const CART_SIZE := Vector2(56.0, 68.0)
+const CART_HEIGHT := 68.0
+const CART_MOVE_RATIO := 0.6
+const CART_INTERACT_RADIUS := 42.0
+const CART_TARGET_POS := Vector2(512.0, 204.0)
+const CART_TARGET_SIZE := Vector2(68.0, 78.0)
+const CUPBOARD_INTERACT_POS := Vector2(512.0, 190.0)
 
 var _tex := {}
 var _fp_frames: Array[Texture2D] = []
@@ -21,6 +29,21 @@ var _light_panel: LightTorchPanel
 var _pending_fly_from: Vector2 = Vector2.ZERO
 var _pending_complete: bool = false
 var _crackle_timer: float = 1.2
+var _cart: CharacterBody2D
+var _cart_sprite: Sprite2D
+var _cart_outline: Line2D
+var _cart_target: Area2D
+var _cart_target_shape: CollisionShape2D
+var _grab_icon: Node2D
+var _cart_grabbed: bool = false
+var on_cart: bool = false
+var _cart_jumping: bool = false
+var _cart_snapping: bool = false
+var _cart_roll_timer: float = 0.0
+var _cart_wobble_time: float = 0.0
+var _climb_side: Vector2 = Vector2.RIGHT
+var _cart_jump_tween: Tween
+var _cart_snap_tween: Tween
 
 
 func _ready() -> void:
@@ -78,6 +101,12 @@ func _ready() -> void:
 	_setup_room_common()
 	if player != null:
 		player.set_darkness_light_enabled(false)
+
+	var gs := _get_game_state()
+	if gs != null and not gs.story_step_changed.is_connected(_on_story_step_changed):
+		gs.story_step_changed.connect(_on_story_step_changed)
+	if gs != null and int(gs.story_step) >= 4:
+		_setup_cart()
 
 	_spawn_world_torch()
 	_setup_light_panel()
@@ -176,10 +205,335 @@ func _process(delta: float) -> void:
 		var near := player.global_position.distance_to(_world_torch.global_position) <= 44.0
 		_world_torch_mat.set_shader_parameter("outline_alpha", 1.0 if near else 0.0)
 
+	if _cart != null and is_instance_valid(_cart) and player != null:
+		var near_cart := player.global_position.distance_to(_cart.global_position) <= CART_INTERACT_RADIUS
+		if _cart_outline != null:
+			_cart_outline.visible = near_cart and not _cart_jumping
+		if _grab_icon != null:
+			_grab_icon.visible = _cart_grabbed
+			_grab_icon.position.x = -14.0 if player.sprite.flip_h else 14.0
+		if on_cart:
+			player.z_index = _cart.z_index + 1
+
+
+func _physics_process(delta: float) -> void:
+	if _cart == null or not is_instance_valid(_cart) or player == null:
+		return
+
+	if not _cart_grabbed and not on_cart and not _cart_jumping and not _cart_snapping \
+			and Input.is_key_pressed(KEY_E) \
+			and player.global_position.distance_to(_cart.global_position) <= CART_INTERACT_RADIUS:
+		_start_cart_grab()
+	if _cart_grabbed and not Input.is_key_pressed(KEY_E):
+		_release_cart()
+
+	player.movement_speed_scale = 1.0
+	var moved_cart := false
+	if _cart_grabbed and not _cart_jumping and not _cart_snapping:
+		player.movement_speed_scale = CART_MOVE_RATIO
+		var input_vec := player._read_move_input()
+		if input_vec.length_squared() > 0.0:
+			var motion := input_vec.normalized() * Player.MOVE_SPEED * CART_MOVE_RATIO * delta
+			if player.test_move(player.global_transform, motion):
+				player.movement_speed_scale = 0.0
+			else:
+				var collision := _cart.move_and_collide(motion)
+				if collision != null:
+					var ratio := 0.0
+					if motion.length_squared() > 0.001:
+						ratio = clampf(collision.get_travel().length() / motion.length(), 0.0, 1.0)
+					player.movement_speed_scale = CART_MOVE_RATIO * ratio
+					moved_cart = ratio > 0.0
+					if moved_cart:
+						_play_cart_roll(delta)
+				else:
+					moved_cart = true
+					_play_cart_roll(delta)
+				var gs := _get_game_state()
+				if gs != null:
+					gs.cart_position = _cart.global_position
+
+	if _cart_sprite != null:
+		if moved_cart:
+			_cart_wobble_time += delta * 24.0
+			_cart_sprite.position.y = -CART_SIZE.y * 0.5 + roundf(sin(_cart_wobble_time) * 0.5)
+		else:
+			_cart_sprite.position.y = -CART_SIZE.y * 0.5
+
+	_update_cart_placement_flag()
+
+
+func _on_story_step_changed(step: int) -> void:
+	if step >= 4 and _cart == null:
+		_setup_cart()
+
+
+func _setup_cart() -> void:
+	if room_world == null or player == null or _cart != null:
+		return
+
+	var gs := _get_game_state()
+	_cart = CharacterBody2D.new()
+	_cart.name = "LivingRoomCart"
+	_cart.collision_layer = 4
+	_cart.collision_mask = 1
+	_cart.position = gs.cart_position if gs != null else Vector2(390.0, 272.0)
+
+	var shadow := Sprite2D.new()
+	shadow.name = "ContactShadow"
+	shadow.z_index = -2
+	shadow.texture = Player._create_oval_shadow_tex(48, 10, 0.2)
+	shadow.position = Vector2(0.0, 1.0)
+	_cart.add_child(shadow)
+
+	var texture := Player._load_tex(CART_TEXTURE_PATH)
+	var use_placeholder := texture == null
+	if texture == null:
+		texture = Player._create_placeholder_tex(int(CART_SIZE.x), int(CART_SIZE.y), Color("#b8793e"))
+
+	_cart_sprite = Sprite2D.new()
+	_cart_sprite.name = "Sprite"
+	_cart_sprite.texture = texture
+	_cart_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_cart_sprite.scale = Vector2(CART_SIZE.x / float(texture.get_width()), CART_SIZE.y / float(texture.get_height()))
+	_cart_sprite.position = Vector2(0.0, -CART_SIZE.y * 0.5)
+	_cart.add_child(_cart_sprite)
+
+	if use_placeholder:
+		var frame := Line2D.new()
+		frame.name = "CartFrame"
+		frame.points = PackedVector2Array([
+			Vector2(-27.0, -CART_SIZE.y + 3.0),
+			Vector2(27.0, -CART_SIZE.y + 3.0),
+			Vector2(27.0, -5.0),
+			Vector2(-27.0, -5.0),
+		])
+		frame.closed = true
+		frame.width = 2.0
+		frame.default_color = Color("#59371f")
+		frame.z_index = 1
+		_cart.add_child(frame)
+
+	for wheel_x in [-19.0, 19.0]:
+		var wheel := Polygon2D.new()
+		wheel.position = Vector2(wheel_x, -2.0)
+		var wheel_points := PackedVector2Array()
+		for i in range(12):
+			var angle := TAU * float(i) / 12.0
+			wheel_points.append(Vector2(cos(angle), sin(angle)) * 4.0)
+		wheel.polygon = wheel_points
+		wheel.color = Color("#38271e")
+		wheel.z_index = 2
+		_cart.add_child(wheel)
+
+	_cart_outline = Line2D.new()
+	_cart_outline.name = "HighlightOutline"
+	_cart_outline.points = PackedVector2Array([
+		Vector2(-30.0, -CART_SIZE.y - 3.0),
+		Vector2(30.0, -CART_SIZE.y - 3.0),
+		Vector2(30.0, 3.0),
+		Vector2(-30.0, 3.0),
+	])
+	_cart_outline.closed = true
+	_cart_outline.width = 1.5
+	_cart_outline.default_color = Color("#ffe28a")
+	_cart_outline.z_index = 3
+	_cart_outline.visible = false
+	_cart.add_child(_cart_outline)
+
+	var cart_shape := RectangleShape2D.new()
+	cart_shape.size = Vector2(40.0, 8.0)
+	var cart_collision := CollisionShape2D.new()
+	cart_collision.name = "BaseCollision"
+	cart_collision.shape = cart_shape
+	cart_collision.position = Vector2(0.0, -4.0)
+	_cart.add_child(cart_collision)
+
+	room_world.add_child(_cart)
+	register_sort_entity(_cart)
+
+	_cart_target = Area2D.new()
+	_cart_target.name = "CartTarget"
+	_cart_target.position = CART_TARGET_POS
+	_cart_target.collision_layer = 0
+	_cart_target.collision_mask = 4
+	var target_shape := RectangleShape2D.new()
+	target_shape.size = CART_TARGET_SIZE
+	_cart_target_shape = CollisionShape2D.new()
+	_cart_target_shape.shape = target_shape
+	_cart_target.add_child(_cart_target_shape)
+	room_world.add_child(_cart_target)
+
+	_grab_icon = _create_grab_icon()
+	player.add_child(_grab_icon)
+	_update_y_sort()
+
+
+func _create_grab_icon() -> Node2D:
+	var icon := Node2D.new()
+	icon.name = "CartGrabIcon"
+	icon.position = Vector2(14.0, -30.0)
+	icon.z_index = 10
+	icon.visible = false
+	var hand_points := PackedVector2Array([
+		Vector2(-4.0, 2.0), Vector2(-4.0, -1.0), Vector2(-3.0, -1.0),
+		Vector2(-3.0, -5.0), Vector2(-2.0, -5.0), Vector2(-2.0, -1.0),
+		Vector2(-1.0, -1.0), Vector2(-1.0, -6.0), Vector2(0.0, -6.0),
+		Vector2(0.0, -1.0), Vector2(1.0, -1.0), Vector2(1.0, -5.0),
+		Vector2(2.0, -5.0), Vector2(2.0, -1.0), Vector2(3.0, -2.0),
+		Vector2(4.0, -2.0), Vector2(4.0, 1.0), Vector2(2.0, 4.0),
+		Vector2(-2.0, 4.0),
+	])
+	var hand := Polygon2D.new()
+	hand.polygon = hand_points
+	hand.color = Color("#f3cf91")
+	icon.add_child(hand)
+	var outline := Line2D.new()
+	outline.points = hand_points
+	outline.closed = true
+	outline.width = 1.0
+	outline.default_color = Color("#553621")
+	icon.add_child(outline)
+	return icon
+
+
+func _play_cart_roll(delta: float) -> void:
+	_cart_roll_timer -= delta
+	if _cart_roll_timer > 0.0:
+		return
+	_cart_roll_timer = 0.42
+	_play_cart_sfx_if_present("cart_roll")
+
+
+func _play_cart_sfx_if_present(clip: String) -> void:
+	var path := "res://assets/audio/sfx/world/%s.wav" % clip
+	if FileAccess.file_exists(ProjectSettings.globalize_path(path)):
+		_play_sfx("world", clip)
+
+
+func _start_cart_grab() -> void:
+	if _cart_grabbed or on_cart or _cart_jumping or _cart_snapping or _cart == null:
+		return
+	_cart_grabbed = true
+	_cart_roll_timer = 0.0
+	_set_player_grab_collision_layer()
+	player.set_facing(_cart.global_position - player.global_position)
+
+
+func _set_player_grab_collision_layer() -> void:
+	player.set_collision_layer_value(1, false)
+	player.set_collision_layer_value(3, true)
+
+
+func _restore_player_collision_layer() -> void:
+	if player == null:
+		return
+	player.set_collision_layer_value(1, true)
+	player.set_collision_layer_value(3, false)
+
+
+func _release_cart() -> void:
+	if not _cart_grabbed:
+		return
+	_cart_grabbed = false
+	_restore_player_collision_layer()
+	if player != null:
+		player.movement_speed_scale = 1.0
+	if _cart_in_target() and not _cart_is_placed():
+		_snap_cart_to_target()
+
+
+func _cart_in_target() -> bool:
+	if _cart == null or _cart_target == null:
+		return false
+	var target_rect := Rect2(CART_TARGET_POS - CART_TARGET_SIZE * 0.5, CART_TARGET_SIZE)
+	var cart_rect := Rect2(_cart.position + Vector2(-20.0, -8.0), Vector2(40.0, 8.0))
+	return target_rect.intersects(cart_rect)
+
+
+func _cart_is_placed() -> bool:
+	var gs := _get_game_state()
+	return gs != null and bool(gs.cart_placed)
+
+
+func _snap_cart_to_target() -> void:
+	if _cart == null or _cart_snapping:
+		return
+	_cart_snapping = true
+	if _cart_snap_tween != null and _cart_snap_tween.is_valid():
+		_cart_snap_tween.kill()
+	_cart_snap_tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_cart_snap_tween.tween_property(_cart, "position", CART_TARGET_POS, 0.2)
+	_cart_snap_tween.finished.connect(func() -> void:
+		_cart_snapping = false
+		var gs := _get_game_state()
+		if gs != null:
+			gs.cart_placed = true
+			gs.cart_position = _cart.position
+		_play_cart_sfx_if_present("cart_lock")
+	)
+
+
+func _update_cart_placement_flag() -> void:
+	if _cart_snapping or not _cart_is_placed():
+		return
+	if not _cart_in_target():
+		var gs := _get_game_state()
+		if gs != null:
+			gs.cart_placed = false
+
+
+func _start_cart_jump(climb: bool) -> void:
+	if _cart == null or _cart_jumping or _cart_grabbed or player == null:
+		return
+	if climb and (Input.is_key_pressed(KEY_E) or player.global_position.distance_to(_cart.global_position) > CART_INTERACT_RADIUS):
+		return
+
+	_cart_jumping = true
+	player.movement_locked = true
+	var start_pos := player.global_position
+	var end_pos := _cart.global_position
+	if climb:
+		var away := start_pos - end_pos
+		_climb_side = away.normalized() if away.length_squared() > 0.01 else Vector2.RIGHT
+		player.set_facing(end_pos - start_pos)
+	else:
+		end_pos += _climb_side * 32.0
+
+	if _cart_jump_tween != null and _cart_jump_tween.is_valid():
+		_cart_jump_tween.kill()
+	_cart_jump_tween = create_tween()
+	_cart_jump_tween.tween_method(func(t: float) -> void:
+		player.global_position = start_pos.lerp(end_pos, t)
+		var height_offset := -CART_HEIGHT * (t if climb else 1.0 - t)
+		height_offset -= 14.0 * 4.0 * t * (1.0 - t)
+		player.visual_height_offset = height_offset
+		player.shadow_sprite.position = Vector2(0.0, -CART_HEIGHT * (t if climb else 1.0 - t))
+	, 0.0, 1.0, 0.3)
+	_cart_jump_tween.finished.connect(func() -> void:
+		_cart_jumping = false
+		on_cart = climb
+		player.global_position = end_pos
+		player.visual_height_offset = -CART_HEIGHT if climb else 0.0
+		player.shadow_sprite.position = Vector2(0.0, -CART_HEIGHT if climb else 0.0)
+		player.movement_locked = climb or _modal_open
+		if climb:
+			player.set_facing(room_world.to_global(CUPBOARD_INTERACT_POS) - player.global_position)
+		else:
+			player.global_position = _clamp_to_walkable(end_pos)
+		_update_y_sort()
+	)
+
 
 func _get_room_interactable() -> Dictionary:
 	if player == null:
 		return {}
+	if _cart_grabbed and _cart != null:
+		return {"type": "cart", "label": "Release E to let go"}
+	if _cart != null and not _cart_jumping and player.global_position.distance_to(_cart.global_position) <= CART_INTERACT_RADIUS:
+		return {"type": "cart", "label": "Space: jump down" if on_cart else "E: grab   Space: climb"}
+	if not on_cart and player.global_position.distance_to(room_world.to_global(CUPBOARD_INTERACT_POS)) <= 48.0:
+		return {"type": "cupboard_box", "label": "E: inspect cupboard box"}
 	if _world_torch != null and is_instance_valid(_world_torch) and not _picking_up:
 		if player.global_position.distance_to(_world_torch.global_position) <= 44.0:
 			return {"type": "pickup_torch", "label": "E - Pick up Unlit Torch"}
@@ -195,10 +549,33 @@ func _get_room_interactable() -> Dictionary:
 
 func _on_room_interact(data: Dictionary) -> void:
 	var t := String(data.get("type", ""))
-	if t == "pickup_torch":
+	if t == "cart":
+		_start_cart_grab()
+	elif t == "cupboard_box":
+		var gs := _get_game_state()
+		if gs != null:
+			if bool(gs.cart_placed):
+				gs.say("Girl", "I can reach the cupboard box now.")
+			else:
+				gs.say("Girl", "Too high to reach.")
+	elif t == "pickup_torch":
 		_pickup_world_torch()
 	elif t == "use_fireplace":
 		_interact_fireplace()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	var dialogue_was_visible := _dialogue_panel != null and _dialogue_panel.visible
+	super._unhandled_input(event)
+	if _modal_open or dialogue_was_visible or not (event is InputEventKey):
+		return
+	var key_event := event as InputEventKey
+	if not key_event.pressed or key_event.echo or key_event.keycode != KEY_SPACE:
+		return
+	if on_cart:
+		_start_cart_jump(false)
+	elif _cart != null and not _cart_grabbed:
+		_start_cart_jump(true)
 
 
 func _on_room_click_custom(room_local_pos: Vector2) -> bool:

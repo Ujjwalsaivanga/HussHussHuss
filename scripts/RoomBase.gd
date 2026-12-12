@@ -299,6 +299,11 @@ func restore_gravity() -> void:
 	_gravity_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_gravity_tween.tween_property(room_world, "scale:y", 1.0, 1.2)
 	_gravity_tween.tween_property(room_world, "position:y", 0.0, 1.2)
+	_gravity_tween.tween_method(func(t: float) -> void:
+		var envelope := sin(PI * t)
+		room_world.position.x = (sin(t * TAU * 6.0) * 4.0 + sin(t * TAU * 11.0) * 2.0) * envelope
+		room_world.rotation = sin(t * TAU * 4.0) * envelope * 0.022
+	, 0.0, 1.0, 1.2)
 	if player != null:
 		_gravity_tween.tween_property(player, "position:y", target_player_y, 1.2)
 	if cat != null:
@@ -307,6 +312,7 @@ func restore_gravity() -> void:
 	_gravity_tween.finished.connect(func() -> void:
 		room_world.scale = Vector2.ONE
 		room_world.position = Vector2.ZERO
+		room_world.rotation = 0.0
 		_set_room_colliders_disabled(false)
 		if player != null and not _modal_open:
 			player.movement_locked = false
@@ -473,6 +479,9 @@ func _build_minimal_hud() -> void:
 	_inv_slot_panel.position = Vector2(592.0, 6.0)
 	_inv_slot_panel.size = Vector2(40.0, 44.0)
 	_inv_slot_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_inv_slot_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_inv_slot_panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_inv_slot_panel.gui_input.connect(_on_inventory_slot_gui_input)
 	var slot_style := StyleBoxFlat.new()
 	slot_style.bg_color = Color(0.08, 0.07, 0.12, 0.86)
 	slot_style.border_color = Color(0.55, 0.44, 0.34, 0.95)
@@ -566,15 +575,29 @@ func _refresh_inventory_slot() -> void:
 	elif held == "torch_unlit" or (held.is_empty() and gs.has_item("torch_unlit")):
 		_inv_slot_icon.texture = _inv_tex_1
 		_inv_slot_tag.text = "Torch"
+	elif not bool(gs.lamp_puzzle_solved) and gs.has_item("chit_riddle"):
+		_inv_slot_icon.texture = _inv_tex_chit
+		_inv_slot_tag.text = "Riddle"
 	elif held == "clean_broom" or gs.has_item("clean_broom"):
 		_inv_slot_icon.texture = _inv_tex_broom
 		_inv_slot_tag.text = "Broom"
-	elif held == "chit_riddle" or gs.has_item("chit_riddle"):
-		_inv_slot_icon.texture = _inv_tex_chit
-		_inv_slot_tag.text = "Riddle"
 	else:
 		_inv_slot_icon.texture = null
 		_inv_slot_tag.text = "Empty"
+
+
+func _on_inventory_slot_gui_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton):
+		return
+	var mouse_event := event as InputEventMouseButton
+	if not mouse_event.pressed or mouse_event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var gs := _get_game_state()
+	if gs == null or bool(gs.lamp_puzzle_solved) or not gs.has_item("chit_riddle"):
+		return
+	_inv_slot_panel.accept_event()
+	_play_sfx("ui", "interact")
+	_show_dialogue("Chit Riddle", String(gs.get("RIDDLE_TEXT")))
 
 
 func _show_dialogue(speaker: String, line: String) -> void:
@@ -583,7 +606,7 @@ func _show_dialogue(speaker: String, line: String) -> void:
 	_speaker_label.text = speaker
 	_dialogue_label.text = line
 	_dialogue_panel.visible = true
-	_dialogue_timer = 8.0 if "\n" in line else 4.2
+	_dialogue_timer = -1.0 if speaker == "Chit Riddle" else (8.0 if "\n" in line else 4.2)
 
 
 func _update_room_label() -> void:
@@ -611,10 +634,14 @@ func _process(delta: float) -> void:
 		var idx := int(floor(_inv_anim_time * 8.0)) % 2
 		_inv_slot_icon.texture = _inv_tex_4 if idx == 0 else _inv_tex_5
 
+	if gs != null and bool(gs.lamp_puzzle_solved) and _speaker_label != null and _speaker_label.text == "Chit Riddle":
+		_dialogue_panel.visible = false
+
 	if _dialogue_panel != null and _dialogue_panel.visible:
-		_dialogue_timer -= dt
-		if _dialogue_timer <= 0.0:
-			_dialogue_panel.visible = false
+		if _dialogue_timer > 0.0:
+			_dialogue_timer -= dt
+			if _dialogue_timer <= 0.0:
+				_dialogue_panel.visible = false
 
 	_flicker_sfx_timer -= dt
 	if _flicker_sfx_timer <= 0.0:

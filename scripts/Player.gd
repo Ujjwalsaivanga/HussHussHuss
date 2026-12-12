@@ -34,6 +34,8 @@ const _BLINK_OPEN_TIME    := 0.12   # seconds to fully open
 var facing_dir: Vector2 = Vector2.LEFT
 var facing_angle: float = PI
 var movement_locked: bool = false
+var movement_speed_scale: float = 1.0
+var visual_height_offset: float = 0.0
 var _walk_time: float = 0.0
 var _idle_time: float = 0.0
 var _flicker_time: float = 0.0
@@ -126,7 +128,7 @@ func _physics_process(delta: float) -> void:
 	var input_vec := Vector2.ZERO if movement_locked else _read_move_input()
 	if input_vec.length_squared() > 0.0:
 		input_vec = input_vec.normalized()
-		velocity = input_vec * MOVE_SPEED
+		velocity = input_vec * MOVE_SPEED * movement_speed_scale
 		_walk_time += dt
 
 		facing_dir = input_vec
@@ -156,7 +158,7 @@ func _physics_process(delta: float) -> void:
 		bob = -roundf(absf(sin(_walk_time * 12.0)) * 2.0)
 	else:
 		bob = -1.0 if sin(_idle_time * 2.4) > 0.3 else 0.0
-	sprite.position.y = _base_sprite_y + bob
+	sprite.position.y = _base_sprite_y + bob + visual_height_offset
 
 	# Sync eye overlay position with the body sprite
 	if eye_overlay:
@@ -221,7 +223,7 @@ func _update_held_torch_visual(bob: float) -> void:
 	if held_torch == null or not held_torch.visible:
 		return
 	_update_held_torch_transform()
-	held_torch.position.y = -28.0 + bob
+	held_torch.position.y = -28.0 + bob + visual_height_offset
 	if torch_light != null:
 		torch_light.position = held_torch.position + Vector2(0.0, -8.0)
 
