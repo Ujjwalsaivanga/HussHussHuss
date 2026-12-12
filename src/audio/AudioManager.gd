@@ -1,7 +1,7 @@
 extends Node
 
 ## AudioManager (Godot 4.x Autoload Singleton)
-## CP1: Bus setup, 10-player pool, priority voice stealing, stream caching, and dB volume control.
+## CP1-R: Bus setup, 10-player pool, strict priority voice stealing, stream caching, and dB volume control.
 
 const POOL_SIZE: int = 10
 
@@ -33,7 +33,7 @@ const CATEGORY_PRIORITY: Dictionary = {
 # Pre-allocated SFX/Voice pool: Array of {player, in_use, priority, started_at}
 var Pool: Array[Dictionary] = []
 
-# Dedicated music player pre-allocated in _ready() (CP2 will add crossfade player)
+# Dedicated music player pre-allocated in _ready() (not from Pool)
 var _music_player: AudioStreamPlayer = null
 var _current_music_state: String = "stop"
 
@@ -48,6 +48,7 @@ var _task_panel_open: bool = false
 func _ready() -> void:
 	_ensure_buses()
 	_apply_default_bus_volumes()
+	_print_bus_tree()
 	_init_pool()
 	_init_music_player()
 
@@ -80,6 +81,18 @@ func _apply_default_bus_volumes() -> void:
 	_set_bus_db("Voice", DEFAULT_VOICE_DB)
 
 
+func _print_bus_tree() -> void:
+	print("[AudioManager] Bus tree:")
+	print("  Master")
+	print("  ├── Music")
+	print("  ├── Voice")
+	print("  └── SFX")
+	print("      ├── SFX/UI")
+	print("      ├── SFX/World")
+	print("      ├── SFX/Story")
+	print("      └── SFX/Footsteps")
+
+
 func _set_bus_db(bus_name: String, db: float) -> void:
 	var idx: int = AudioServer.get_bus_index(bus_name)
 	if idx == -1:
@@ -100,8 +113,9 @@ func _init_pool() -> void:
 			"priority": 0,
 			"started_at": 0.0,
 		}
-		player.finished.connect(_on_pool_player_finished.bind(entry))
+		player.finished.connect(_on_player_finished.bind(entry))
 		Pool.append(entry)
+	print("[AudioManager] Pool initialized: %d players" % Pool.size())
 
 
 func _init_music_player() -> void:
@@ -111,17 +125,17 @@ func _init_music_player() -> void:
 	add_child(_music_player)
 
 
-func _on_pool_player_finished(entry: Dictionary) -> void:
+func _on_player_finished(entry: Dictionary) -> void:
 	entry["in_use"] = false
 
 
-func _acquire_pool_entry(priority: int) -> Dictionary:
+func _steal_or_play(new_priority: int, clip_name: String) -> Dictionary:
 	# 1. Return first free player
 	for entry in Pool:
 		if not entry["in_use"]:
 			return entry
 
-	# 2. Voice stealing: lowest priority, then oldest started_at
+	# 2. Victim selection: lowest priority, tie-break by oldest started_at (smallest timestamp)
 	var victim: Dictionary = Pool[0]
 	for entry in Pool:
 		if entry["priority"] < victim["priority"]:
@@ -129,14 +143,23 @@ func _acquire_pool_entry(priority: int) -> Dictionary:
 		elif entry["priority"] == victim["priority"] and entry["started_at"] < victim["started_at"]:
 			victim = entry
 
-	var victim_player: AudioStreamPlayer = victim["player"]
-	victim_player.stop()
-	victim["in_use"] = false
-	return victim
+	var victim_priority: int = victim["priority"]
+
+	# 3. Strict steal decision: steal ONLY if new_priority > victim_priority
+	if new_priority > victim_priority:
+		print("[AudioManager] stole slot for <%s> (priority %d > victim %d)" % [clip_name, new_priority, victim_priority])
+		var victim_player: AudioStreamPlayer = victim["player"]
+		victim_player.stop()
+		victim["in_use"] = false
+		return victim
+
+	push_warning("audio: dropped <%s> (pool full, priority %d <= victim %d)" % [clip_name, new_priority, victim_priority])
+	return {}
 
 
 func _load_stream(path: String) -> AudioStream:
 	if _stream_cache.has(path):
+		print("[AudioManager] cache hit: %s" % path)
 		return _stream_cache[path]
 
 	if not ResourceLoader.exists(path):
@@ -183,12 +206,14 @@ func PlaySFX(category: String, clip: String) -> void:
 	if stream == null:
 		return
 
-	var priority: int = CATEGORY_PRIORITY[key]
-	var entry: Dictionary = _acquire_pool_entry(priority)
-	var player: AudioStreamPlayer = entry["player"]
+	var new_priority: int = CATEGORY_PRIORITY[key]
+	var entry: Dictionary = _steal_or_play(new_priority, clip)
+	if entry.is_empty():
+		return
 
+	var player: AudioStreamPlayer = entry["player"]
 	entry["in_use"] = true
-	entry["priority"] = priority
+	entry["priority"] = new_priority
 	entry["started_at"] = Time.get_ticks_msec() / 1000.0
 
 	player.bus = CATEGORY_TO_BUS[key]
@@ -202,9 +227,11 @@ func PlayVoice(clip: String) -> void:
 	if stream == null:
 		return
 
-	var entry: Dictionary = _acquire_pool_entry(PRIORITY_VOICE)
-	var player: AudioStreamPlayer = entry["player"]
+	var entry: Dictionary = _steal_or_play(PRIORITY_VOICE, clip)
+	if entry.is_empty():
+		return
 
+	var player: AudioStreamPlayer = entry["player"]
 	entry["in_use"] = true
 	entry["priority"] = PRIORITY_VOICE
 	entry["started_at"] = Time.get_ticks_msec() / 1000.0
