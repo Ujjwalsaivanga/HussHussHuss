@@ -1,0 +1,7 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://src/miniature/MiniatureTaskModal.tscn" id="1_modal"]
+
+[node name="Modal_Level3_SeesawBalance" instance=ExtResource("1_modal")]
+level_stage = 2
+single_level_mode = true

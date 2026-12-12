@@ -19,7 +19,9 @@
 
 | Asset Path | Creator / Source | License | Notes |
 | --- | --- | --- | --- |
-| _TBD_ | _TBD_ | _TBD_ | Pixel art & environment sprites |
+| `assets/sprites/miniature/{bark,crate,dirt_side,exit_door,gong,grass_top,plank,stone,stone_tile,tree,water_tile}.png` | Project-generated procedural pixel art | CC0 / Original | 2.5D miniature puzzle props & tiles |
+| `assets/sprites/miniature/character_sheet.png` | Team-supplied character artwork | Project-internal | 5-frame blinking / eye-tracking sheet |
+| _Room sprites (attic, bedroom, living, kitchen, characters)_ | _Team-supplied_ | _TBD_ | Pixel art & environment sprites |
 
 ## Fonts & Other
 
