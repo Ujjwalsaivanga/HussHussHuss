@@ -36,12 +36,10 @@ func on_broom_sweep() -> void:
 
 func on_chit_revealed() -> void:
 	AudioManager.PlaySFX("story", "chit_shimmer")
-	AudioManager.PlayMusic("unsettling")
 
 
 func on_gravity_restored() -> void:
 	AudioManager.PlaySFX("story", "gravity_restore")
-	AudioManager.PlayMusic("calm")
 
 
 func on_paper_rustle() -> void:
@@ -51,6 +49,7 @@ func on_paper_rustle() -> void:
 # Act 1 — Return & Counterpart
 func on_counterpart_appears() -> void:
 	AudioManager.PlaySFX("story", "rumble")
+	AudioManager.PlayMusic("unsettling")
 
 
 func on_glass_drop() -> void:
