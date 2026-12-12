@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b3rmywqfqcpba"
-path="res://.godot/imported/stone.png-e2315bafe14fdbae2c178a5e2ba5315c.ctex"
+uid="uid://cmy00cauw6oyp"
+path="res://.godot/imported/stone.png-d432939c89686fb41d79a227d85ebc81.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/stone.png"
-dest_files=["res://.godot/imported/stone.png-e2315bafe14fdbae2c178a5e2ba5315c.ctex"]
+source_file="res://assets/sprites/miniature/stone.png"
+dest_files=["res://.godot/imported/stone.png-d432939c89686fb41d79a227d85ebc81.ctex"]
 
 [params]
 

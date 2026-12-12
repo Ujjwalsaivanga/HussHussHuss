@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dx787pwmpr782"
-path="res://.godot/imported/dirt_side.png-a9ed5ac83ec973998d25e524f58e4d18.ctex"
+uid="uid://cbqc6pm1eohfi"
+path="res://.godot/imported/plank.png-d31fa9a1d342f6ae963379e5579148c0.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/dirt_side.png"
-dest_files=["res://.godot/imported/dirt_side.png-a9ed5ac83ec973998d25e524f58e4d18.ctex"]
+source_file="res://assets/sprites/miniature/plank.png"
+dest_files=["res://.godot/imported/plank.png-d31fa9a1d342f6ae963379e5579148c0.ctex"]
 
 [params]
 

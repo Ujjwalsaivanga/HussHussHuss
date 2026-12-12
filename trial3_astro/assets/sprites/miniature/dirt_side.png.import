@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://os3ut8xjh3yi"
-path="res://.godot/imported/phone.png-50848fb7885ba6213826767eb5748e9d.ctex"
+uid="uid://d1ib6xd8nf3hv"
+path="res://.godot/imported/dirt_side.png-52768a48eb613449fcd1b209ac6198f8.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/phone.png"
-dest_files=["res://.godot/imported/phone.png-50848fb7885ba6213826767eb5748e9d.ctex"]
+source_file="res://assets/sprites/miniature/dirt_side.png"
+dest_files=["res://.godot/imported/dirt_side.png-52768a48eb613449fcd1b209ac6198f8.ctex"]
 
 [params]
 

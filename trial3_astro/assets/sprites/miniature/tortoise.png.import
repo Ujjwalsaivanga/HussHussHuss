@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://brfchnokuqt3f"
-path="res://.godot/imported/character_sheet.png-32ead49daffc7bd754b02aac714575ee.ctex"
+uid="uid://bq2kus42gbrw3"
+path="res://.godot/imported/tortoise.png-04d259f90fcba42ed9ebd1a25c5c75ef.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/character_sheet.png"
-dest_files=["res://.godot/imported/character_sheet.png-32ead49daffc7bd754b02aac714575ee.ctex"]
+source_file="res://assets/sprites/miniature/tortoise.png"
+dest_files=["res://.godot/imported/tortoise.png-04d259f90fcba42ed9ebd1a25c5c75ef.ctex"]
 
 [params]
 

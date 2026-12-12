@@ -24,10 +24,10 @@ var facing_sign := 1.0
 func _resolve_tex(file_name: String) -> Texture2D:
 	var script_obj: Script = get_script() as Script
 	if script_obj != null and not script_obj.resource_path.is_empty():
-		var rel_path := script_obj.resource_path.get_base_dir().path_join("../assets/sprites/" + file_name).simplify_path()
+		var rel_path := script_obj.resource_path.get_base_dir().path_join("../../assets/sprites/miniature/" + file_name).simplify_path()
 		if ResourceLoader.exists(rel_path):
 			return load(rel_path) as Texture2D
-	return load("res://assets/sprites/" + file_name) as Texture2D
+	return load("res://assets/sprites/miniature/" + file_name) as Texture2D
 
 
 func _ready() -> void:
@@ -127,7 +127,6 @@ func update_life(dt: float, move_vx: float, speed_ratio: float, on_ground: bool)
 	else:
 		sprite.frame = look_dir
 
-	# Subtle horizontal flip toward movement (or center)
 	if move_vx > 0.25:
 		facing_sign = 1.0
 	elif move_vx < -0.25:
@@ -142,7 +141,7 @@ func update_life(dt: float, move_vx: float, speed_ratio: float, on_ground: bool)
 		walk_phase += dt * 13.0 * speed_ratio
 		var s := sin(walk_phase)
 		squash_pivot.position.y = absf(s) * 0.11
-		squash_pivot.rotation.z = s * 0.09 # jaunty walk waddle!
+		squash_pivot.rotation.z = s * 0.09
 		squash_pivot.rotation.x = 0.05
 	else:
 		var breath := sin(elapsed * 2.6)

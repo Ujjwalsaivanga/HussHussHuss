@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cna0fnbtyk2ew"
-path="res://.godot/imported/plank.png-b11982562532f18c6b27a57613f89a38.ctex"
+uid="uid://8dvlc65dxfxr"
+path="res://.godot/imported/crate.png-97f5aa5015660dfc92ce507717b9941e.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/plank.png"
-dest_files=["res://.godot/imported/plank.png-b11982562532f18c6b27a57613f89a38.ctex"]
+source_file="res://assets/sprites/miniature/crate.png"
+dest_files=["res://.godot/imported/crate.png-97f5aa5015660dfc92ce507717b9941e.ctex"]
 
 [params]
 

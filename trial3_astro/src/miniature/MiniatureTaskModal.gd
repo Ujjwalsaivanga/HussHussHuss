@@ -1,4 +1,4 @@
-class_name PendulumTaskModal
+class_name MiniatureTaskModal
 extends CanvasLayer
 
 signal task_completed
@@ -12,7 +12,7 @@ signal caption_emitted(text: String)
 
 @onready var root_control: Control = $Root
 @onready var sub_viewport: SubViewport = $Root/Panel/Margin/VBox/ViewportContainer/SubViewport
-@onready var puzzle: PendulumSubPuzzle = $Root/Panel/Margin/VBox/ViewportContainer/SubViewport/PendulumMain
+@onready var puzzle: MiniaturePuzzle = $Root/Panel/Margin/VBox/ViewportContainer/SubViewport/MiniaturePuzzle
 @onready var lbl_caption: Label = $Root/Panel/Margin/VBox/Footer/CaptionLabel
 @onready var btn_reset: Button = $Root/Panel/Margin/VBox/Header/ResetButton
 @onready var btn_close: Button = $Root/Panel/Margin/VBox/Header/CloseButton
@@ -101,10 +101,10 @@ func close_task() -> void:
 
 func reset_task() -> void:
 	_win_timer = -1.0
-	if puzzle.stage != PendulumSubPuzzle.Stage.VICTORY:
+	if puzzle.stage != MiniaturePuzzle.Stage.VICTORY:
 		puzzle._enter_stage(puzzle.stage)
 	else:
-		puzzle._enter_stage(PendulumSubPuzzle.Stage.INTRO)
+		puzzle._enter_stage(MiniaturePuzzle.Stage.INTRO)
 
 
 func is_solved() -> bool:
@@ -125,7 +125,7 @@ func _on_caption_emitted(text: String) -> void:
 
 
 func _on_puzzle_completed() -> void:
-	lbl_caption.text = "PENDULUM MASTERED! Press [Esc] to return."
+	lbl_caption.text = "MINIATURE BALANCED! Press [Esc] to return."
 	task_completed.emit()
 	if auto_close_on_win_sec > 0.0:
 		_win_timer = auto_close_on_win_sec

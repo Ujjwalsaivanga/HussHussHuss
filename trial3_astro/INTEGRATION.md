@@ -1,36 +1,46 @@
-# Drop-In Integration Guide (`trial3_astro`) — *The Butterfly Effect*
+# Drop-In Integration Guide (`ujjwal` branch — *The Butterfly Effect*)
 
-`trial3_astro` includes the mirrored left-right controls + 3 balance stages (**1. Pour the World**, **2. Weight × Distance Seesaw**, **3. Walking Tortoise Counterweight**) with `LivelyBot` blinking/eye-tracking/walk animations, swaying 3D grass, and elevated drone camera.
+This module follows the exact folder convention, renderer (`4.4`, `GL Compatibility`, `1280x720`), and audio subsystem (`AudioManager` + `StoryAudio` autoloads) of the `ujjwal` branch.
 
-Configured for **`GL Compatibility`** (`4.4+`, `1280x720`) to match *The Butterfly Effect* (`HUSSHUSS2`), with automatic `/root/AudioManager` & `/root/StoryAudio` support.
+## Zero-Conflict Folder Mapping
 
-## Launch as a 2D Task Overlay (`PendulumTaskModal.tscn`)
+Copy both folders directly into the `ujjwal` repo root (`HUSSHUSS2/`):
+- `assets/sprites/miniature/` -> `assets/sprites/miniature/` (zero filename collision with `attic_bg.png`, `bedroom_bg.png`, `girl_sprite.png`, `cat_sprite.png`)
+- `src/miniature/` -> `src/miniature/` (`MiniaturePuzzle.tscn`, `MiniaturePuzzle.gd`, `MiniatureTaskModal.tscn`, `MiniatureTaskModal.gd`, `LivelyBot.gd`, `SfxSynth.gd`)
 
-1. Copy `assets/sprites/`, `scripts/` (`LivelyBot.gd`, `Main.gd`, `PendulumTaskModal.gd`), and `scenes/` (`Main.tscn`, `PendulumTaskModal.tscn`) into your Godot project.
-2. Instantiate `PendulumTaskModal.tscn` from any 2D room script on `E - Interact`:
+## AudioManager & StoryAudio Auto-Wiring
+
+When mounted in `ujjwal` (where `/root/AudioManager` & `/root/StoryAudio` autoloads exist), `MiniaturePuzzle` automatically plays the real project `.wav` cues and bus ducking:
+- Modal Open / Close -> `StoryAudio.on_task_open()` / `on_task_close()` (`-4 dB` Music ducking)
+- Stage 1 Relic Ripple -> `AudioManager.PlaySFX("story", "chit_shimmer")`
+- Gong Tilt -> `StoryAudio.on_miniature_tilt()` (`world/miniature_tilt` + `story/room_rumble`)
+- Plug Crack / Grab -> `AudioManager.PlaySFX("ui", "interact")`
+- Gate Break -> `AudioManager.PlaySFX("world", "door_open")`
+- Stage 2 Countdown (`<= 10s`) -> `AudioManager.PlaySFX("ui", "tick")`
+- Walk / Jump -> `AudioManager.PlaySFX("footsteps", "player_run")` (throttled `0.28s`, priority `2`)
+- Stage Cleared -> `StoryAudio.on_task_success()`
+- Tipped / Drained / Timeout / Void -> `StoryAudio.on_task_fail()` (+ `story/rumble` on capsize)
+- Standalone (without `AudioManager`): automatically uses `MiniatureSfxSynth`.
+
+## Launch from Any 2D Room (`E - Interact`)
 
 ```gdscript
-const PendulumModalScene := preload("res://scenes/PendulumTaskModal.tscn")
+const MiniatureModalScene := preload("res://src/miniature/MiniatureTaskModal.tscn")
 
-var _modal: PendulumTaskModal
+var _modal: MiniatureTaskModal
 var _saved_state: Dictionary = {}
 
-func _open_balance_task() -> void:
+func _open_miniature_task() -> void:
 	if _modal == null:
-		_modal = PendulumModalScene.instantiate()
+		_modal = MiniatureModalScene.instantiate()
 		add_child(_modal)
-		_modal.task_completed.connect(_on_balance_done)
-		_modal.task_closed.connect(_on_balance_closed)
+		_modal.task_completed.connect(_on_miniature_done)
+		_modal.task_closed.connect(_on_miniature_closed)
 		_modal.stage_completed.connect(_on_stage_done)
 		if not _saved_state.is_empty():
 			_modal.apply_state(_saved_state)
-	_modal.open_task(true) # true = mirrored A/D
+	_modal.open_task(true) # true = mirrored A/D controls
 
-func _on_balance_closed() -> void:
+func _on_miniature_closed() -> void:
 	_saved_state = _modal.get_state()
 ```
-
-## Direct Scene / `PendulumSubPuzzle` Exports & Signals
-- Exports on `Main.gd` (`PendulumSubPuzzle`): `standalone_hud`, `manage_camera`, `mirrored_controls`, `puzzle_active`, `hud_layer`, `use_main_game_audio`
-- Signals: `stage_completed(stage_idx)`, `puzzle_completed`, `puzzle_failed(reason)`, `puzzle_closed`, `caption_emitted(text)`
-- Methods: `open_puzzle(mirrored)`, `close_puzzle()`, `set_puzzle_active(active)`, `set_mirrored(mirrored)`, `is_solved()`, `get_state()`, `apply_state(dict)`

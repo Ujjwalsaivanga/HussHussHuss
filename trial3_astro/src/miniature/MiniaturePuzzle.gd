@@ -1,4 +1,4 @@
-class_name PendulumSubPuzzle
+class_name MiniaturePuzzle
 extends Node3D
 
 signal stage_completed(stage_idx: int)
@@ -45,6 +45,7 @@ var tex_stone_tile: Texture2D
 var tex_tree: Texture2D
 var tex_bark: Texture2D
 
+var sfx: MiniatureSfxSynth
 var cam: Camera3D
 var world_base: Node3D
 var world_pivot: Node3D
@@ -65,6 +66,7 @@ var target_world_angle := 0.0
 var elapsed := 0.0
 var shake_t := 0.0
 var status_t := 0.0
+var footstep_cd := 0.0
 
 # Player slab-local physics
 var px := 0.0
@@ -77,7 +79,7 @@ var coyote_t := 0.0
 var jump_buf := 0.0
 var fallen_dead := false
 
-# Stage 1: Intro (both axes inverted miniature clearing) state
+# Stage 1: Intro (both axes inverted miniature clearing)
 var intro_phase: int = IntroPhase.FIND_CHIT
 var intro_ripple_t := 0.0
 var intro_step_t := 0.0
@@ -90,8 +92,8 @@ var intro_bark_mat: StandardMaterial3D
 var intro_rung_mat: StandardMaterial3D
 var intro_tree_colliders: Array[Vector3] = []
 
-# Stage 2: Pour the World (2 cracks + 2 crates + bi-directional gong)
-var gong_dir := 0 # 0=level, 1=tilted left (+deg), -1=tilted right (-deg)
+# Stage 2: Pour the World (2 cracks + 2 crates + bi-directional gong + 60s countdown)
+var gong_dir := 0
 var gong_ring_t := 0.0
 var gong_ring_mesh: MeshInstance3D
 var pour_crate1_mesh: MeshInstance3D
@@ -120,6 +122,7 @@ var water_drained := false
 var raft_mesh: MeshInstance3D
 var raft_y := -2.05
 var pour_time_left := 60.0
+var pour_last_tick_sec := 11
 var pour_timed_out := false
 var stones: Array[Dictionary] = []
 var dust_puffs: Array[Dictionary] = []
@@ -137,7 +140,7 @@ var crate_a_vx := 0.0
 var crate_b_mesh: MeshInstance3D
 var crate_b_x := 2.4
 var crate_b_vx := 0.0
-var grabbing_idx := -1 # -1=none, 0=crate_a, 1=crate_b
+var grabbing_idx := -1
 var grab_side := 1.0
 
 var tortoise_sprite: Sprite3D
@@ -155,17 +158,17 @@ var hurdles: Array[Vector3] = [] # (x, half_w, height)
 func _resolve_tex(file_name: String) -> Texture2D:
 	var script_obj: Script = get_script() as Script
 	if script_obj != null and not script_obj.resource_path.is_empty():
-		var rel_path := script_obj.resource_path.get_base_dir().path_join("../assets/sprites/" + file_name).simplify_path()
+		var rel_path := script_obj.resource_path.get_base_dir().path_join("../../assets/sprites/miniature/" + file_name).simplify_path()
 		if ResourceLoader.exists(rel_path):
 			return load(rel_path) as Texture2D
-	return load("res://assets/sprites/" + file_name) as Texture2D
+	return load("res://assets/sprites/miniature/" + file_name) as Texture2D
 
 
 func _host_audio(cue: String) -> void:
-	if not use_main_game_audio:
-		return
-	var audio_mgr := get_node_or_null("/root/AudioManager")
-	var story_audio := get_node_or_null("/root/StoryAudio")
+	var audio_mgr := get_node_or_null("/root/AudioManager") if use_main_game_audio else null
+	var story_audio := get_node_or_null("/root/StoryAudio") if use_main_game_audio else null
+	var has_host := audio_mgr != null
+
 	match cue:
 		"task_open":
 			if story_audio != null and story_audio.has_method("on_task_open"):
@@ -173,23 +176,56 @@ func _host_audio(cue: String) -> void:
 		"task_close":
 			if story_audio != null and story_audio.has_method("on_task_close"):
 				story_audio.call("on_task_close")
+		"chit":
+			if audio_mgr != null and audio_mgr.has_method("PlaySFX"):
+				audio_mgr.call("PlaySFX", "story", "chit_shimmer")
+			if not has_host and sfx != null:
+				sfx.play_chit()
 		"gong":
 			if story_audio != null and story_audio.has_method("on_miniature_tilt"):
 				story_audio.call("on_miniature_tilt")
 			elif audio_mgr != null and audio_mgr.has_method("PlaySFX"):
 				audio_mgr.call("PlaySFX", "story", "clang")
+			if not has_host and sfx != null:
+				sfx.play_gong()
 		"plug", "pickup":
 			if audio_mgr != null and audio_mgr.has_method("PlaySFX"):
 				audio_mgr.call("PlaySFX", "ui", "interact")
+			if not has_host and sfx != null:
+				sfx.play_plug()
 		"gate":
 			if audio_mgr != null and audio_mgr.has_method("PlaySFX"):
 				audio_mgr.call("PlaySFX", "world", "door_open")
+			if not has_host and sfx != null:
+				sfx.play_gate()
+		"tick":
+			if audio_mgr != null and audio_mgr.has_method("PlaySFX"):
+				audio_mgr.call("PlaySFX", "ui", "tick")
+			if not has_host and sfx != null:
+				sfx.play_tick()
+		"step":
+			if audio_mgr != null and audio_mgr.has_method("PlaySFX"):
+				audio_mgr.call("PlaySFX", "footsteps", "player_run")
+			elif not has_host and sfx != null:
+				sfx.play_step()
+		"jump":
+			if audio_mgr != null and audio_mgr.has_method("PlaySFX"):
+				audio_mgr.call("PlaySFX", "footsteps", "player_run")
+			elif not has_host and sfx != null:
+				sfx.play_jump()
 		"fail":
 			if story_audio != null and story_audio.has_method("on_task_fail"):
 				story_audio.call("on_task_fail")
+			if not has_host and sfx != null:
+				sfx.play_fail()
+		"rumble":
+			if audio_mgr != null and audio_mgr.has_method("PlaySFX"):
+				audio_mgr.call("PlaySFX", "story", "rumble")
 		"success":
 			if story_audio != null and story_audio.has_method("on_task_success"):
 				story_audio.call("on_task_success")
+			if not has_host and sfx != null:
+				sfx.play_success()
 
 
 func open_puzzle(mirrored: bool = mirrored_controls) -> void:
@@ -257,6 +293,9 @@ func _ready() -> void:
 	tex_tree = _resolve_tex("tree.png")
 	tex_bark = _resolve_tex("bark.png")
 
+	sfx = MiniatureSfxSynth.new()
+	add_child(sfx)
+
 	_setup_env_and_lights()
 	_build_cosmos_and_base()
 	_build_player()
@@ -271,7 +310,6 @@ func _ready() -> void:
 			_enter_stage(st)
 			for i in range(12):
 				_process(0.016)
-		# Functional test Stage 2 (Pour + 60s timer)
 		_enter_stage(Stage.POUR)
 		px = -4.2; py = 0.0
 		_trigger_action()
@@ -286,15 +324,13 @@ func _ready() -> void:
 		for i in range(140):
 			_process(0.016)
 		assert(gate_open and pit_water_h > 0.5 and pour_time_left < 60.0, "Stage 2 functional check failed")
-		# Functional test Stage 3 (Seesaw must NOT instant-tip at spawn, and hauling crates left solves it)
 		_enter_stage(Stage.SEESAW)
 		for i in range(45):
 			_process(0.016)
 		assert(not tipping_lost and not fallen_dead, "Stage 3 tipped at spawn!")
 		crate_a_x = -5.5; crate_b_x = -2.5; px = SEESAW_DOOR_X; py = 0.0
 		_process(0.016)
-		assert(stage == Stage.TORTOISE, "Stage 3 did not advance to Stage 4 when balanced at door!")
-		# Functional test Stage 4 (Tortoise must NOT auto-run at spawn, starts when px >= 0.6, and paced advance solves to Stage 5)
+		assert(stage == Stage.TORTOISE, "Stage 3 did not advance to Stage 4!")
 		assert(not tipping_lost and not fallen_dead and not tortoise_started, "Stage 4 Tortoise glitch at spawn!")
 		px = 1.0
 		_process(0.016)
@@ -302,14 +338,13 @@ func _ready() -> void:
 		tortoise_x = -3.8
 		px = SEESAW_DOOR_X; py = 0.0
 		_process(0.016)
-		assert(stage == Stage.RELAY, "Stage 4 Tortoise did not advance to Stage 5 when balanced at door!")
-		# Functional test Stage 5 (Relay must NOT tip at spawn, and hauling crate_b left solves it!)
+		assert(stage == Stage.RELAY, "Stage 4 did not advance to Stage 5!")
 		for i in range(30):
 			_process(0.016)
 		assert(not tipping_lost and not fallen_dead, "Stage 5 Relay tipped at spawn!")
 		crate_b_x = -3.0; px = RELAY_DOOR_X; py = 0.0
 		_process(0.016)
-		assert(stage == Stage.VICTORY, "Stage 5 Relay did not advance to VICTORY when balanced at door!")
+		assert(stage == Stage.VICTORY, "Stage 5 Relay did not advance to VICTORY!")
 		print("TRIAL3_ALL_STAGES_OK")
 		get_tree().quit()
 
@@ -572,13 +607,13 @@ func _refresh_stage_hint() -> void:
 		Stage.POUR:
 			lbl_hint.text = "Move: A/D (%s)  •  Jump: Space  •  Gong / Grab Crate / Stone: E or Click  •  Cam: C  •  Reset: R" % tag
 		Stage.SEESAW:
-			lbl_hint.text = "Move: A/D (%s)  •  Jump: Space  •  Grab Crates: E/Click  •  Balance >= 12.2  •  Cam: C  •  Reset: R" % tag
+			lbl_hint.text = "Move: A/D (%s)  •  Jump: Space  •  Grab Crates: E/Click  •  Balance >= 13.0  •  Cam: C  •  Reset: R" % tag
 		Stage.TORTOISE:
 			lbl_hint.text = "Move: A/D (%s)  •  Jump: Space  •  Match Tortoise pace & hop hurdles!  •  Cam: C  •  Reset: R" % tag
 		Stage.RELAY:
 			lbl_hint.text = "Move: A/D (%s)  •  Jump: Space  •  Haul Blue Crate LEFT to counterbalance!  •  Cam: C  •  Reset: R" % tag
 		Stage.VICTORY:
-			lbl_hint.text = "1: Intro  •  2: Pour the World  •  3: Seesaw  •  4: Tortoise  •  5: Relay Bridge"
+			lbl_hint.text = "1: Intro  •  2: Pour  •  3: Seesaw  •  4: Tortoise  •  5: Relay Bridge"
 
 
 func _enter_stage(new_stage: int) -> void:
@@ -633,7 +668,6 @@ func _setup_stage_intro() -> void:
 	lbl_title.text = "1. First Ripple — Inverted World"
 	_show_status("A strange golden spark glows inside the miniature...", 2.6)
 
-	# Miniature mossy clearing disc + rocky underside
 	var disc := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = INTRO_DISC_RADIUS
@@ -672,7 +706,6 @@ func _setup_stage_intro() -> void:
 
 	_spawn_disc_grass(INTRO_DISC_RADIUS - 1.2, 160)
 
-	# Perimeter pixel pine trees framing the clearing
 	for t_data in [
 		[-6.2, 4.5, 1.0], [-7.8, 0.8, 1.15], [-6.5, -3.6, 1.1],
 		[-4.2, -7.2, 1.2], [5.8, -6.4, 1.15], [7.8, -1.8, 1.1],
@@ -691,7 +724,6 @@ func _setup_stage_intro() -> void:
 		stage_root.add_child(tsp)
 		intro_tree_colliders.append(Vector3(tx, tz, 0.65 * ts))
 
-	# Climbable giant tree
 	var tree_root := Node3D.new()
 	tree_root.position = Vector3(INTRO_TREE_X, 0.0, INTRO_TREE_Z)
 	stage_root.add_child(tree_root)
@@ -793,6 +825,7 @@ func _setup_stage_pour() -> void:
 	water_drained = false
 	raft_y = -2.05
 	pour_time_left = 60.0
+	pour_last_tick_sec = 11
 	pour_timed_out = false
 
 	cam.position = Vector3(px * 0.72, 3.8, 7.6)
@@ -1003,9 +1036,9 @@ func _setup_stage_relay() -> void:
 	px = -0.8
 	py = 0.0
 	pz = 0.4
-	crate_a_x = -6.0 # Anchored left stone weight (1.5kg -> 9.0 torque, leaves room at [-4.7..0.0]!)
+	crate_a_x = -6.0
 	crate_a_vx = 0.0
-	crate_b_x = 2.2 # Relay crate (3.0kg) starting on RIGHT side!
+	crate_b_x = 2.2
 	crate_b_vx = 0.0
 	grabbing_idx = -1
 	target_world_angle = deg_to_rad(2.2)
@@ -1104,10 +1137,8 @@ func _trigger_action() -> void:
 			var dir_lbl := "LEFT" if gong_dir == 1 else "RIGHT"
 			_show_status("Gong struck! World leans %s!" % dir_lbl, 1.8)
 		elif not crack2_plugged and absf(px - pour_crate2_x) <= sep + 0.65 and py < 1.1:
-			# Grabbing/handling Crate 2: do NOT misfire stone at the gate!
 			return
 		elif not crack1_plugged and absf(px - pour_crate1_x) <= sep + 0.65 and py < 1.1:
-			# Near Crate 1: do NOT misfire stone at the gate!
 			return
 		else:
 			_shoot_stone_auto()
@@ -1163,6 +1194,9 @@ func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
 	elapsed += dt
 
+	if footstep_cd > 0.0:
+		footstep_cd -= dt
+
 	if status_t > 0.0:
 		status_t -= dt
 		if status_t <= 0.0 and not fallen_dead and not tipping_lost and not pour_timed_out:
@@ -1196,8 +1230,12 @@ func _process(delta: float) -> void:
 
 	var spd_ratio := clampf(absf(pvx) / WALK_SPEED, 0.0, 1.0)
 	player_node.update_life(dt, pvx, spd_ratio, on_ground)
-	if on_ground and spd_ratio > 0.3 and randf() < 0.14:
-		_spawn_dust()
+	if on_ground and spd_ratio > 0.3:
+		if randf() < 0.14:
+			_spawn_dust()
+		if footstep_cd <= 0.0:
+			footstep_cd = 0.28
+			_host_audio("step")
 
 	if manage_camera and cam != null:
 		_update_drone_camera(dt)
@@ -1244,15 +1282,13 @@ func _get_move_x() -> float:
 
 
 func _get_move_z_inverted() -> float:
-	# W/Up -> +1 (down/toward camera), S/Down -> -1 (up/into world & climb!)
 	var u := 1.0 if (Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)) else 0.0
 	var d := 1.0 if (Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) else 0.0
 	return (u - d) * (1.0 if mirrored_controls else -1.0)
 
 
 func _step_crate_slide(cx: float, cvx: float, dt: float, min_x: float, max_x: float, mu_s: float = 0.065, mu_k: float = 0.025) -> Vector2:
-	# Realistic 2D inclined-plane Coulomb sliding on the rotated world_pivot!
-	var slope_sin := sin(world_angle) # positive world_angle tilts LEFT end down (-X)
+	var slope_sin := sin(world_angle)
 	if absf(cvx) > 0.05 or absf(slope_sin) > mu_s:
 		var acc := -slope_sin * GRAVITY * 1.35
 		var fdir := signf(cvx) if absf(cvx) > 0.05 else -signf(slope_sin)
@@ -1322,7 +1358,7 @@ func _update_intro(dt: float) -> void:
 	var at_front := px >= INTRO_TREE_X - INTRO_TREE_HALF_W - 0.2 and px <= INTRO_TREE_X + INTRO_TREE_HALF_W + 0.2 and pz >= front_z - 0.2 and pz <= front_z + 0.55
 
 	if intro_phase >= IntroPhase.GO_TO_TREE and intro_climbing:
-		var climb_dir := -v2.y # S/Down -> v2.y = -1 -> +1 (climb UP!)
+		var climb_dir := -v2.y
 		py += climb_dir * 2.2 * dt
 		px = clampf(px + v2.x * 2.2 * dt, INTRO_TREE_X - INTRO_TREE_HALF_W + 0.2, INTRO_TREE_X + INTRO_TREE_HALF_W - 0.2)
 		pvx = v2.x * 2.2
@@ -1343,14 +1379,12 @@ func _update_intro(dt: float) -> void:
 	var nz := pz + v2.y * 4.2 * dt
 	pvx = v2.x * 4.2
 
-	# Clamp inside disc
 	var max_r := INTRO_DISC_RADIUS - PLAYER_HALF_W - 0.45
 	if nx * nx + nz * nz > max_r * max_r:
 		var sc := max_r / sqrt(nx * nx + nz * nz)
 		nx *= sc
 		nz *= sc
 
-	# Collide perimeter trees
 	for col: Vector3 in intro_tree_colliders:
 		var dx := nx - col.x
 		var dz := nz - col.y
@@ -1361,7 +1395,6 @@ func _update_intro(dt: float) -> void:
 			nx = col.x + (dx / d) * md
 			nz = col.y + (dz / d) * md
 
-	# Collide climbable trunk
 	var min_x := INTRO_TREE_X - INTRO_TREE_HALF_W - PLAYER_HALF_W
 	var max_x := INTRO_TREE_X + INTRO_TREE_HALF_W + PLAYER_HALF_W
 	var min_z := INTRO_TREE_Z - INTRO_TREE_HALF_D - PLAYER_HALF_W
@@ -1397,7 +1430,7 @@ func _update_intro(dt: float) -> void:
 			intro_chit_node.visible = false
 			intro_phase = IntroPhase.CHIT_RIPPLE
 			intro_ripple_t = 0.0
-			_host_audio("pickup")
+			_host_audio("chit")
 			player_node.trigger_surprised()
 			_show_status("A golden ripple trembles! Climb the tall glowing tree!", 2.4)
 
@@ -1405,6 +1438,10 @@ func _update_intro(dt: float) -> void:
 func _update_pour(dt: float) -> void:
 	if not pour_timed_out and not fallen_dead and not water_drained:
 		pour_time_left = maxf(pour_time_left - dt, 0.0)
+		var sec_now := ceili(pour_time_left)
+		if pour_time_left > 0.0 and sec_now <= 10 and sec_now < pour_last_tick_sec:
+			pour_last_tick_sec = sec_now
+			_host_audio("tick")
 		if pour_time_left <= 0.0:
 			pour_timed_out = true
 			player_node.trigger_surprised()
@@ -1431,7 +1468,6 @@ func _update_pour(dt: float) -> void:
 
 	world_angle = lerpf(world_angle, target_world_angle, 1.0 - exp(-5.0 * dt))
 
-	# Crate 1 slides smoothly into Crack 1 (-1.9) when Gong tilts LEFT (world_angle > 0)
 	if not crack1_plugged:
 		var s1 := _step_crate_slide(pour_crate1_x, pour_crate1_vx, dt, -2.5, 0.88, 0.05, 0.02)
 		pour_crate1_x = s1.x
@@ -1447,7 +1483,6 @@ func _update_pour(dt: float) -> void:
 			_show_status("Crack 1 plugged! Now plug Crack 2 on the right!", 2.2)
 	pour_crate1_mesh.position = Vector3(pour_crate1_x, pour_crate1_y, 0.0)
 
-	# Crate 2 slides with higher static friction (or is grabbed/pushed by player) into Crack 2 (2.1)
 	if not crack2_plugged:
 		if not grabbing_pour_c2:
 			var s2 := _step_crate_slide(pour_crate2_x, pour_crate2_vx, dt, 1.6, 5.4, 0.16, 0.03)
@@ -1571,6 +1606,7 @@ func _step_player_pour(dt: float, raft_dy: float) -> void:
 		on_ground = false
 		coyote_t = 0.0
 		jump_buf = 0.0
+		_host_audio("jump")
 		player_node.trigger_jump_stretch()
 		_spawn_dust()
 
@@ -1651,7 +1687,7 @@ func _step_player_pour(dt: float, raft_dy: float) -> void:
 		player_node.trigger_surprised()
 		_host_audio("fail")
 		puzzle_failed.emit("abyss_fall")
-		_show_status("Fell into space! Press R to retry.", 99.0)
+		_show_status("Slipped into the void! Press R to retry.", 99.0)
 
 
 func _resolve_crate_pair_overlap() -> void:
@@ -1667,7 +1703,6 @@ func _resolve_crate_pair_overlap() -> void:
 
 
 func _update_seesaw(dt: float) -> void:
-	# Step sliding for both crates when not grabbed
 	if not tipping_lost:
 		if grabbing_idx != 0:
 			var s_a := _step_crate_slide(crate_a_x, crate_a_vx, dt, SEESAW_MIN_X + 0.8, 12.0, 0.075, 0.032)
@@ -1685,7 +1720,6 @@ func _update_seesaw(dt: float) -> void:
 	crate_a_mesh.position.x = crate_a_x
 	crate_b_mesh.position.x = crate_b_x
 
-	# Torque: each crate weighs 2.0 units, player weighs 1.0 unit (Need >= 13.0 for door)
 	var left_t := 2.0 * maxf(-crate_a_x, 0.0) + 2.0 * maxf(-crate_b_x, 0.0) + 1.0 * maxf(-px, 0.0)
 	var right_t := 2.0 * maxf(crate_a_x, 0.0) + 2.0 * maxf(crate_b_x, 0.0) + 1.0 * maxf(px, 0.0)
 	var net := right_t - left_t
@@ -1738,7 +1772,6 @@ func _update_tortoise(dt: float) -> void:
 
 
 func _update_relay(dt: float) -> void:
-	# Relay: crate_a (stone, 1.5kg anchored at -6.0 -> 9.0 torque) + crate_b (blue 3.0kg crate, starts on right at +2.2, slidable!)
 	if not tipping_lost and grabbing_idx != 1:
 		var s_b := _step_crate_slide(crate_b_x, crate_b_vx, dt, -4.6, RELAY_MAX_X - 0.8, 0.065, 0.025)
 		crate_b_x = s_b.x
@@ -1778,6 +1811,7 @@ func _apply_seesaw_tilt(net: float, capsize_net: float, tip_msg: String, dt: flo
 			target_world_angle = deg_to_rad(-32.0)
 			player_node.trigger_surprised()
 			_host_audio("fail")
+			_host_audio("rumble")
 			puzzle_failed.emit("seesaw_tipped")
 			_show_status(tip_msg, 99.0)
 	world_angle = lerpf(world_angle, target_world_angle, 1.0 - exp(-5.2 * dt))
@@ -1794,7 +1828,6 @@ func _step_seesaw_player(dt: float, crate_count: int, max_x: float) -> void:
 	var holding_action: bool = Input.is_key_pressed(KEY_E) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	var sep: float = CRATE_HALF_W + PLAYER_HALF_W
 
-	# Decide which crate can be grabbed (in RELAY stage, only crate_b (idx 1) is light enough to grab, or allow both? Keeping stone crate_a heavy in RELAY makes puzzle clear!)
 	if crate_count > 0 and not tipping_lost and on_ground and py < 0.45 and holding_action:
 		if grabbing_idx == -1:
 			var can_a := (stage == Stage.SEESAW)
@@ -1808,7 +1841,6 @@ func _step_seesaw_player(dt: float, crate_count: int, max_x: float) -> void:
 		grabbing_idx = -1
 
 	var spd: float = 3.8 if grabbing_idx != -1 else WALK_SPEED
-	# Static boot grip holds up to ~5.7 deg (sin > 0.10), then smooth downhill sliding kicks in
 	var s_ang := sin(world_angle)
 	var slope_pull := 0.0
 	if tipping_lost:
@@ -1824,6 +1856,7 @@ func _step_seesaw_player(dt: float, crate_count: int, max_x: float) -> void:
 		on_ground = false
 		coyote_t = 0.0
 		jump_buf = 0.0
+		_host_audio("jump")
 		player_node.trigger_jump_stretch()
 		_spawn_dust()
 
@@ -1831,7 +1864,6 @@ func _step_seesaw_player(dt: float, crate_count: int, max_x: float) -> void:
 	var nx := px + pvx * dt
 	var ny := py + pvy * dt
 
-	# Collide hurdles horizontally only below top landing lip
 	for h: Vector3 in hurdles:
 		var hx: float = h.x
 		var hsep: float = h.y + PLAYER_HALF_W
@@ -1839,7 +1871,6 @@ func _step_seesaw_player(dt: float, crate_count: int, max_x: float) -> void:
 		if py < hh - 0.16 and absf(nx - hx) < hsep:
 			nx = hx + hsep if px >= hx else hx - hsep
 
-	# Push / grab crate A & B
 	if grabbing_idx == 0:
 		crate_a_x = clampf(nx - grab_side * sep, SEESAW_MIN_X + 0.8, max_x - 1.2)
 		crate_a_vx = pvx
@@ -1852,7 +1883,6 @@ func _step_seesaw_player(dt: float, crate_count: int, max_x: float) -> void:
 	if crate_count > 0 and not tipping_lost and py < 1.1:
 		if grabbing_idx != 0 and absf(nx - crate_a_x) < sep:
 			if stage == Stage.RELAY:
-				# Heavy anchored stone doesn't move easily
 				nx = crate_a_x + sep if px >= crate_a_x else crate_a_x - sep
 			else:
 				if px >= crate_a_x:

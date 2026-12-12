@@ -1,7 +1,7 @@
 [gd_scene load_steps=4 format=3]
 
-[ext_resource type="Script" path="res://scripts/PendulumTaskModal.gd" id="1_modal"]
-[ext_resource type="PackedScene" path="res://scenes/Main.tscn" id="2_main"]
+[ext_resource type="Script" path="res://src/miniature/MiniatureTaskModal.gd" id="1_modal"]
+[ext_resource type="PackedScene" path="res://src/miniature/MiniaturePuzzle.tscn" id="2_mini"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
 bg_color = Color(0.0509804, 0.0745098, 0.141176, 0.98)
@@ -15,7 +15,7 @@ corner_radius_top_right = 8
 corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
 
-[node name="PendulumTaskModal" type="CanvasLayer"]
+[node name="MiniatureTaskModal" type="CanvasLayer"]
 layer = 20
 script = ExtResource("1_modal")
 
@@ -93,7 +93,7 @@ handle_input_locally = false
 size = Vector2i(1136, 540)
 render_target_update_mode = 4
 
-[node name="PendulumMain" parent="Root/Panel/Margin/VBox/ViewportContainer/SubViewport" instance=ExtResource("2_main")]
+[node name="MiniaturePuzzle" parent="Root/Panel/Margin/VBox/ViewportContainer/SubViewport" instance=ExtResource("2_mini")]
 
 [node name="Footer" type="HBoxContainer" parent="Root/Panel/Margin/VBox"]
 layout_mode = 2

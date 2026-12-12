@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://m1uj38m4tpm"
-path="res://.godot/imported/player.png-e1eaffe0873063c60a0d0b322e4d87d9.ctex"
+uid="uid://vtbvk05i8lhw"
+path="res://.godot/imported/bark.png-9f0ff2e3c16a48d91d80751597f180d9.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/player.png"
-dest_files=["res://.godot/imported/player.png-e1eaffe0873063c60a0d0b322e4d87d9.ctex"]
+source_file="res://assets/sprites/miniature/bark.png"
+dest_files=["res://.godot/imported/bark.png-9f0ff2e3c16a48d91d80751597f180d9.ctex"]
 
 [params]
 

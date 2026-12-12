@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b6bp6twp6yiy7"
-path="res://.godot/imported/crate.png-72c474bbc3cb8e73802f6b5234f63dee.ctex"
+uid="uid://bsurjcq0f3fh8"
+path="res://.godot/imported/stone_tile.png-f60bbf04241a8b4715f212fa06e53b0b.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/crate.png"
-dest_files=["res://.godot/imported/crate.png-72c474bbc3cb8e73802f6b5234f63dee.ctex"]
+source_file="res://assets/sprites/miniature/stone_tile.png"
+dest_files=["res://.godot/imported/stone_tile.png-f60bbf04241a8b4715f212fa06e53b0b.ctex"]
 
 [params]
 
