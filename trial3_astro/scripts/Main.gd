@@ -15,7 +15,7 @@ signal caption_emitted(text: String)
 @export var use_main_game_audio := true
 
 enum Stage { INTRO, POUR, SEESAW, TORTOISE, RELAY, VICTORY }
-enum IntroPhase { FIND_PHONE, NO_SIGNAL, GO_TO_TREE, STEP_TOP, DONE_WAIT }
+enum IntroPhase { FIND_CHIT, CHIT_RIPPLE, GO_TO_TREE, STEP_TOP, DONE_WAIT }
 
 const WALK_SPEED := 7.0
 const JUMP_VEL := 9.4
@@ -42,7 +42,6 @@ var tex_dirt: Texture2D
 var tex_plank: Texture2D
 var tex_water: Texture2D
 var tex_stone_tile: Texture2D
-var tex_phone: Texture2D
 var tex_tree: Texture2D
 var tex_bark: Texture2D
 
@@ -78,15 +77,15 @@ var coyote_t := 0.0
 var jump_buf := 0.0
 var fallen_dead := false
 
-# Stage 1: Intro (both axes inverted forest disc) state
-var intro_phase: int = IntroPhase.FIND_PHONE
-var intro_no_signal_t := 0.0
+# Stage 1: Intro (both axes inverted miniature clearing) state
+var intro_phase: int = IntroPhase.FIND_CHIT
+var intro_ripple_t := 0.0
 var intro_step_t := 0.0
 var intro_step_start_z := 0.0
 var intro_climbing := false
 var intro_done_t := 0.0
-var intro_phone_node: Node3D
-var intro_phone_light: OmniLight3D
+var intro_chit_node: Node3D
+var intro_chit_light: OmniLight3D
 var intro_bark_mat: StandardMaterial3D
 var intro_rung_mat: StandardMaterial3D
 var intro_tree_colliders: Array[Vector3] = []
@@ -150,7 +149,7 @@ var rock_stop_node: Node3D
 var fulcrum_node: Node3D
 var cam_wide := false
 var cam_look := Vector3.ZERO
-var hurdles: Array[Vector2] = [] # (x, half_w)
+var hurdles: Array[Vector3] = [] # (x, half_w, height)
 
 
 func _resolve_tex(file_name: String) -> Texture2D:
@@ -255,7 +254,6 @@ func _ready() -> void:
 	tex_plank = _resolve_tex("plank.png")
 	tex_water = _resolve_tex("water_tile.png")
 	tex_stone_tile = _resolve_tex("stone_tile.png")
-	tex_phone = _resolve_tex("phone.png")
 	tex_tree = _resolve_tex("tree.png")
 	tex_bark = _resolve_tex("bark.png")
 
@@ -296,13 +294,17 @@ func _ready() -> void:
 		crate_a_x = -5.5; crate_b_x = -2.5; px = SEESAW_DOOR_X; py = 0.0
 		_process(0.016)
 		assert(stage == Stage.TORTOISE, "Stage 3 did not advance to Stage 4 when balanced at door!")
-		# Functional test Stage 4 (Tortoise must NOT tip at spawn)
-		for i in range(45):
-			_process(0.016)
-		assert(not tipping_lost and not fallen_dead, "Stage 4 Tortoise tipped at spawn!")
+		# Functional test Stage 4 (Tortoise must NOT auto-run at spawn, starts when px >= 0.6, and paced advance solves to Stage 5)
+		assert(not tipping_lost and not fallen_dead and not tortoise_started, "Stage 4 Tortoise glitch at spawn!")
+		px = 1.0
+		_process(0.016)
+		assert(tortoise_started, "Stage 4 Tortoise failed to start after crossing fulcrum!")
+		tortoise_x = -3.8
+		px = SEESAW_DOOR_X; py = 0.0
+		_process(0.016)
+		assert(stage == Stage.RELAY, "Stage 4 Tortoise did not advance to Stage 5 when balanced at door!")
 		# Functional test Stage 5 (Relay must NOT tip at spawn, and hauling crate_b left solves it!)
-		_enter_stage(Stage.RELAY)
-		for i in range(45):
+		for i in range(30):
 			_process(0.016)
 		assert(not tipping_lost and not fallen_dead, "Stage 5 Relay tipped at spawn!")
 		crate_b_x = -3.0; px = RELAY_DOOR_X; py = 0.0
@@ -544,7 +546,7 @@ func _add_hurdle(hx: float, hw: float = 0.55, hh: float = 0.58) -> void:
 	m.material_override = _pixel_mat(tex_plank, Vector3(1.5, 1, 1))
 	m.position = Vector3(hx, hh * 0.5, 0.0)
 	stage_root.add_child(m)
-	hurdles.append(Vector2(hx, hw))
+	hurdles.append(Vector3(hx, hw, hh))
 
 
 func _clear_stage_nodes() -> void:
@@ -566,7 +568,7 @@ func _refresh_stage_hint() -> void:
 	var tag := "Mirrored" if mirrored_controls else "Normal"
 	match stage:
 		Stage.INTRO:
-			lbl_hint.text = "Move: WASD / Arrow Keys   •   Find the glowing phone, then climb the tall tree"
+			lbl_hint.text = "Move: WASD / Arrow Keys   •   Touch the glowing relic, then climb the tall tree"
 		Stage.POUR:
 			lbl_hint.text = "Move: A/D (%s)  •  Jump: Space  •  Gong / Grab Crate / Stone: E or Click  •  Cam: C  •  Reset: R" % tag
 		Stage.SEESAW:
@@ -622,16 +624,16 @@ func _setup_stage_intro() -> void:
 	px = 0.0
 	py = 0.0
 	pz = 2.4
-	intro_phase = IntroPhase.FIND_PHONE
-	intro_no_signal_t = 0.0
+	intro_phase = IntroPhase.FIND_CHIT
+	intro_ripple_t = 0.0
 	intro_step_t = 0.0
 	intro_climbing = false
 	intro_done_t = 0.0
 
-	lbl_title.text = "1. Signal Lost — Inverted World"
-	_show_status("Find your phone...", 2.4)
+	lbl_title.text = "1. First Ripple — Inverted World"
+	_show_status("A strange golden spark glows inside the miniature...", 2.6)
 
-	# Flat-earth grassy clearing disc + rocky underside
+	# Miniature mossy clearing disc + rocky underside
 	var disc := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
 	cyl.top_radius = INTRO_DISC_RADIUS
@@ -736,24 +738,28 @@ func _setup_stage_intro() -> void:
 	portal_door.position = Vector3(0.0, INTRO_TREE_TOP_Y + 18.0 * portal_door.pixel_size, -0.4)
 	tree_root.add_child(portal_door)
 
-	# Glowing phone visibly to the RIGHT of spawn
-	intro_phone_node = Node3D.new()
-	intro_phone_node.position = Vector3(4.8, 0.36, 1.4)
-	stage_root.add_child(intro_phone_node)
+	# Glowing golden Butterfly Effect relic visibly to the RIGHT of spawn
+	intro_chit_node = Node3D.new()
+	intro_chit_node.position = Vector3(4.8, 0.42, 1.4)
+	stage_root.add_child(intro_chit_node)
 
-	var psp := Sprite3D.new()
-	psp.texture = tex_phone
-	psp.pixel_size = 0.045
-	psp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	psp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	psp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	intro_phone_node.add_child(psp)
+	var chit_mesh := MeshInstance3D.new()
+	var cbox_rel := BoxMesh.new()
+	cbox_rel.size = Vector3(0.42, 0.52, 0.14)
+	chit_mesh.mesh = cbox_rel
+	var cmat := StandardMaterial3D.new()
+	cmat.albedo_color = Color("#ffe57f")
+	cmat.emission_enabled = true
+	cmat.emission = Color("#ffd54f")
+	cmat.emission_energy_multiplier = 1.6
+	chit_mesh.material_override = cmat
+	intro_chit_node.add_child(chit_mesh)
 
-	intro_phone_light = OmniLight3D.new()
-	intro_phone_light.light_color = Color("#72f1ff")
-	intro_phone_light.light_energy = 1.6
-	intro_phone_light.omni_range = 4.2
-	intro_phone_node.add_child(intro_phone_light)
+	intro_chit_light = OmniLight3D.new()
+	intro_chit_light.light_color = Color("#ffd970")
+	intro_chit_light.light_energy = 1.8
+	intro_chit_light.omni_range = 4.6
+	intro_chit_node.add_child(intro_chit_light)
 
 	cam.position = Vector3(px, 4.4, pz + 7.4)
 	cam_look = Vector3(px + 1.2, 0.9, -1.2)
@@ -792,7 +798,7 @@ func _setup_stage_pour() -> void:
 	cam.position = Vector3(px * 0.72, 3.8, 7.6)
 	cam_look = Vector3(px * 0.72, 0.7, -0.6)
 	cam.look_at(cam_look, Vector3.UP)
-	lbl_title.text = "2. Pour the World (Two Cracks • Timed)"
+	lbl_title.text = "2. Floodgate Chain (60s)"
 	_show_status("60s! Plug BOTH cracks first, then shoot Gate from the Raft!", 3.0)
 
 	_add_slab_block(-12.2, -9.8, 1.85, 3.0)
@@ -922,7 +928,7 @@ func _setup_stage_seesaw() -> void:
 	cam.position = Vector3(px * 0.72, 3.8, 7.6)
 	cam_look = Vector3(px * 0.72, 0.7, -0.6)
 	cam.look_at(cam_look, Vector3.UP)
-	lbl_title.text = "3. Weight × Distance (Two Crates)"
+	lbl_title.text = "3. Counterbalance — Weight × Distance"
 	_show_status("Each crate weighs 2.0. Haul BOTH left so Left Torque >= 13.0!", 3.2)
 
 	_add_slab_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.85)
@@ -954,23 +960,23 @@ func _setup_stage_seesaw() -> void:
 func _setup_stage_tortoise() -> void:
 	fulcrum_node.visible = true
 	rock_stop_node.visible = true
-	px = 1.2
+	px = -0.6
 	py = 0.0
 	pz = 0.4
-	tortoise_x = -0.7
+	tortoise_x = -1.0
 	tortoise_started = false
-	target_world_angle = deg_to_rad(5.8)
+	target_world_angle = deg_to_rad(3.9)
 	world_angle = target_world_angle
 
 	cam.position = Vector3(px * 0.72, 3.8, 7.6)
 	cam_look = Vector3(px * 0.72, 0.7, -0.6)
 	cam.look_at(cam_look, Vector3.UP)
-	lbl_title.text = "4. Walking Counterweight"
-	_show_status("Match the slow Tortoise! Feel the slope slide & hop the 2 hurdles calmly!", 3.2)
+	lbl_title.text = "4. Walking Counterweight — Patience"
+	_show_status("Cross the fulcrum to wake the Tortoise! Match its slow pace.", 3.2)
 
 	_add_slab_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.85)
-	_add_hurdle(5.2, 0.5, 0.52)
-	_add_hurdle(9.4, 0.5, 0.58)
+	_add_hurdle(4.6, 0.48, 0.50)
+	_add_hurdle(9.0, 0.48, 0.55)
 
 	tortoise_sprite = Sprite3D.new()
 	tortoise_sprite.texture = tex_tortoise
@@ -979,7 +985,7 @@ func _setup_stage_tortoise() -> void:
 	tortoise_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	tortoise_sprite.shaded = true
 	tortoise_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	tortoise_sprite.position = Vector3(tortoise_x, 8.0 * tortoise_sprite.pixel_size, 0.2)
+	tortoise_sprite.position = Vector3(tortoise_x, 8.0 * tortoise_sprite.pixel_size, -0.25)
 	stage_root.add_child(tortoise_sprite)
 
 	var door_sp := Sprite3D.new()
@@ -1008,7 +1014,7 @@ func _setup_stage_relay() -> void:
 	cam.position = Vector3(px * 0.72, 3.8, 7.6)
 	cam_look = Vector3(px * 0.72, 0.7, -0.6)
 	cam.look_at(cam_look, Vector3.UP)
-	lbl_title.text = "5. Stepping Stones — Relay Bridge"
+	lbl_title.text = "5. Far Threshold — Relay Bridge"
 	_show_status("Door is at 15.6m! Grab the Blue Relay Crate [E] & haul it LEFT first!", 3.2)
 
 	_add_slab_block(SEESAW_MIN_X, RELAY_MAX_X, 0.0, 0.85)
@@ -1042,8 +1048,8 @@ func _setup_stage_victory() -> void:
 	rock_stop_node.visible = false
 	cam.position = Vector3(0.0, 5.2, 12.0)
 	cam.look_at(Vector3(0.0, 0.5, 0.0), Vector3.UP)
-	lbl_title.text = "All 5 Flat-Earth Puzzles Mastered!"
-	lbl_status.text = "You conquered every pendulum & inversion!\nPress [1]–[5] to replay any stage."
+	lbl_title.text = "Miniature World Balanced!"
+	lbl_status.text = "Every tiny shift echoed across the miniature.\nPress [1]–[5] to replay any puzzle."
 
 	_add_slab_block(-7.0, 7.0, 0.0, 0.9)
 	var door_sp := Sprite3D.new()
@@ -1266,9 +1272,10 @@ func _step_crate_slide(cx: float, cvx: float, dt: float, min_x: float, max_x: fl
 
 
 func _update_intro(dt: float) -> void:
-	if is_instance_valid(intro_phone_node) and intro_phone_node.visible:
-		intro_phone_node.position.y = 0.36 + sin(elapsed * 3.2) * 0.08
-		intro_phone_light.light_energy = 1.4 + 0.5 * sin(elapsed * 3.2)
+	if is_instance_valid(intro_chit_node) and intro_chit_node.visible:
+		intro_chit_node.position.y = 0.42 + sin(elapsed * 3.2) * 0.09
+		intro_chit_node.rotation.y += dt * 1.9
+		intro_chit_light.light_energy = 1.5 + 0.5 * sin(elapsed * 3.2)
 
 	if intro_phase == IntroPhase.GO_TO_TREE:
 		var g := 0.25 + 0.15 * sin(elapsed * 3.0)
@@ -1278,11 +1285,11 @@ func _update_intro(dt: float) -> void:
 		intro_bark_mat.emission_energy_multiplier = 0.0
 		intro_rung_mat.emission_energy_multiplier = 0.0
 
-	if intro_phase == IntroPhase.NO_SIGNAL:
-		intro_no_signal_t += dt
-		if intro_no_signal_t >= 2.0:
+	if intro_phase == IntroPhase.CHIT_RIPPLE:
+		intro_ripple_t += dt
+		if intro_ripple_t >= 1.8:
 			intro_phase = IntroPhase.GO_TO_TREE
-			_show_status("Climb the tall glowing tree to get a signal!", 3.0)
+			_show_status("Climb the tall glowing tree to trace the ripple!", 3.0)
 
 	if intro_phase == IntroPhase.STEP_TOP:
 		intro_step_t += dt
@@ -1295,7 +1302,7 @@ func _update_intro(dt: float) -> void:
 			intro_done_t = 0.0
 			player_node.trigger_happy()
 			_host_audio("success")
-			_show_status("Signal... Wait, why is the earth flat?!", 2.2)
+			_show_status("One tiny touch tilted everything ahead...", 2.2)
 		return
 
 	if intro_phase == IntroPhase.DONE_WAIT:
@@ -1383,16 +1390,16 @@ func _update_intro(dt: float) -> void:
 		intro_climbing = true
 		pz = front_z + 0.05
 
-	if intro_phase == IntroPhase.FIND_PHONE:
+	if intro_phase == IntroPhase.FIND_CHIT:
 		var dx := px - 4.8
 		var dz := pz - 1.4
 		if sqrt(dx * dx + dz * dz) <= 1.1:
-			intro_phone_node.visible = false
-			intro_phase = IntroPhase.NO_SIGNAL
-			intro_no_signal_t = 0.0
+			intro_chit_node.visible = false
+			intro_phase = IntroPhase.CHIT_RIPPLE
+			intro_ripple_t = 0.0
 			_host_audio("pickup")
 			player_node.trigger_surprised()
-			_show_status("No signal. Climb the tall glowing tree!", 2.4)
+			_show_status("A golden ripple trembles! Climb the tall glowing tree!", 2.4)
 
 
 func _update_pour(dt: float) -> void:
@@ -1695,13 +1702,22 @@ func _update_seesaw(dt: float) -> void:
 func _update_tortoise(dt: float) -> void:
 	_step_seesaw_player(dt, 0, SEESAW_MAX_X)
 
-	if px > 0.25 and not tipping_lost:
+	if px >= 0.6 and not tipping_lost:
 		tortoise_started = true
+
+	var pre_left := 4.0 * maxf(-tortoise_x, 0.0) + 1.0 * maxf(-px, 0.0)
+	var pre_right := 1.0 * maxf(px, 0.0)
+	var tortoise_waiting := false
 	if tortoise_started and not tipping_lost:
-		tortoise_x = maxf(tortoise_x - 1.18 * dt, -6.6)
-		tortoise_anim_t += dt * 5.0
-		if is_instance_valid(tortoise_sprite):
-			tortoise_sprite.frame = 0 if int(tortoise_anim_t) % 2 == 0 else 1
+		if pre_left - pre_right <= 5.0:
+			tortoise_x = maxf(tortoise_x - 1.05 * dt, -6.6)
+			tortoise_anim_t += dt * 4.5
+			if is_instance_valid(tortoise_sprite):
+				tortoise_sprite.frame = 0 if int(tortoise_anim_t) % 2 == 0 else 1
+		else:
+			tortoise_waiting = true
+			if is_instance_valid(tortoise_sprite):
+				tortoise_sprite.frame = 0
 	if is_instance_valid(tortoise_sprite):
 		tortoise_sprite.position.x = tortoise_x
 
@@ -1709,7 +1725,7 @@ func _update_tortoise(dt: float) -> void:
 	var right_t := 1.0 * maxf(px, 0.0)
 	var net := right_t - left_t
 
-	var status_word := "SAFE" if net <= 0.0 else ("WOBBLING!" if net <= 2.4 else "TIPPED!")
+	var status_word := "WAITING FOR YOU" if tortoise_waiting else ("SAFE" if net <= 0.0 else ("WOBBLING!" if net <= 2.4 else "TIPPED!"))
 	lbl_balance.text = "Tortoise: 4 × %.1fm = %.1f   |   You: 1 × %.1fm = %.1f   [%s]" % [
 		maxf(-tortoise_x, 0.0), left_t, maxf(px, 0.0), right_t, status_word
 	]
@@ -1792,10 +1808,13 @@ func _step_seesaw_player(dt: float, crate_count: int, max_x: float) -> void:
 		grabbing_idx = -1
 
 	var spd: float = 3.8 if grabbing_idx != -1 else WALK_SPEED
-	# Realistic downhill slope pull whenever seesaw leans > 3 deg
-	var slope_pull := (-sin(world_angle) * 5.2) if absf(world_angle) > 0.05 else 0.0
+	# Static boot grip holds up to ~5.7 deg (sin > 0.10), then smooth downhill sliding kicks in
+	var s_ang := sin(world_angle)
+	var slope_pull := 0.0
 	if tipping_lost:
-		slope_pull = -sin(world_angle) * 14.0
+		slope_pull = -s_ang * 14.0
+	elif absf(s_ang) > 0.10:
+		slope_pull = -signf(s_ang) * (absf(s_ang) - 0.10) * GRAVITY * 1.45
 	pvx = mv * spd + slope_pull
 
 	coyote_t = 0.11 if on_ground else maxf(coyote_t - dt, 0.0)
@@ -1812,11 +1831,12 @@ func _step_seesaw_player(dt: float, crate_count: int, max_x: float) -> void:
 	var nx := px + pvx * dt
 	var ny := py + pvy * dt
 
-	# Collide hurdles
-	for h: Vector2 in hurdles:
+	# Collide hurdles horizontally only below top landing lip
+	for h: Vector3 in hurdles:
 		var hx: float = h.x
 		var hsep: float = h.y + PLAYER_HALF_W
-		if py < 0.52 and absf(nx - hx) < hsep:
+		var hh: float = h.z
+		if py < hh - 0.16 and absf(nx - hx) < hsep:
 			nx = hx + hsep if px >= hx else hx - hsep
 
 	# Push / grab crate A & B
@@ -1856,9 +1876,10 @@ func _step_seesaw_player(dt: float, crate_count: int, max_x: float) -> void:
 	var on_slab := nx >= SEESAW_MIN_X and nx <= max_x and not tipping_lost
 	var floor_y := 0.0 if on_slab else -99.0
 	if not tipping_lost:
-		for h: Vector2 in hurdles:
-			if absf(nx - h.x) < h.y + 0.15 and py >= 0.45:
-				floor_y = maxf(floor_y, 0.56)
+		for h: Vector3 in hurdles:
+			var hh: float = h.z
+			if absf(nx - h.x) < h.y + PLAYER_HALF_W * 0.7 and py >= hh - 0.18:
+				floor_y = maxf(floor_y, hh)
 		if crate_count > 0:
 			if absf(nx - crate_a_x) < CRATE_HALF_W + 0.15 and py >= 0.95:
 				floor_y = maxf(floor_y, 1.24)
@@ -1883,7 +1904,7 @@ func _step_seesaw_player(dt: float, crate_count: int, max_x: float) -> void:
 			player_node.trigger_surprised()
 			_host_audio("fail")
 			puzzle_failed.emit("abyss_fall")
-			_show_status("Fell off the flat earth! Press R to retry.", 99.0)
+			_show_status("Slipped into the void! Press R to retry.", 99.0)
 
 
 func _update_context_prompt() -> void:

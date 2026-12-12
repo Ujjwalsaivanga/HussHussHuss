@@ -71,7 +71,7 @@ layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(1, 0.909804, 0.619608, 1)
 theme_override_font_sizes/font_size = 18
-text = "FLAT EARTH TRIALS — INTRO / POUR / SEESAW / TORTOISE / RELAY"
+text = "MINIATURE PUZZLES — THE BUTTERFLY EFFECT"
 
 [node name="ResetButton" type="Button" parent="Root/Panel/Margin/VBox/Header"]
 layout_mode = 2
