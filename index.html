@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Butterfly Effect — Prototype</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <!-- TOP: Challenge / Objective HUD -->
+    <header id="challenge-bar" aria-live="polite">
+      <div class="challenge-badge">CHALLENGE</div>
+      <div id="challenge-text">1. Climb down to the living room and light the firewood stick at the fireplace.</div>
+      <div id="status-pills">
+        <span id="chase-timer" class="pill timer-pill hidden">ESCAPE: 20.0s</span>
+        <span id="room-pill" class="pill">Attic</span>
+        <button id="bag-toggle" class="pill btn-pill" title="Open Inventory">Bag (0)</button>
+        <button id="proto-toggle" class="pill btn-pill" title="Prototype test controls">Tools ▾</button>
+      </div>
+    </header>
+
+    <!-- Corner Inventory Drawer (map-button style) -->
+    <div id="bag-drawer" class="hidden">
+      <div class="bag-header">INVENTORY</div>
+      <div id="bag-list">Empty</div>
+      <button id="bag-combine-btn" class="hidden" type="button">Combine Dreamcatcher + Tassel</button>
+    </div>
+
+    <!-- Collapsible Prototype Tools -->
+    <div id="proto-panel" class="hidden">
+      <button data-action="flicker">Test 3m Flicker</button>
+      <button data-action="vision">Toggle Phone Flashlight</button>
+      <button data-action="reset">Reset Prototype</button>
+    </div>
+
+    <!-- CENTER: 2D Game Canvas -->
+    <main id="viewport-wrap">
+      <canvas id="game-canvas" width="960" height="540"></canvas>
+      <div id="interact-prompt" class="hidden">[E] Interact</div>
+      <div id="caption-bar" class="hidden" aria-live="polite"></div>
+      <div id="fly-item" class="hidden"></div>
+
+      <!-- Among Us-style Interaction Task Panel -->
+      <div id="task-modal" class="hidden" role="dialog" aria-modal="true">
+        <div id="task-title">TASK</div>
+        <div id="task-desc">Perform action</div>
+        <canvas id="task-canvas" width="320" height="160" class="hidden"></canvas>
+        <div class="task-bar-track">
+          <div id="task-bar-fill"></div>
+        </div>
+        <div class="task-actions">
+          <button id="task-action-btn" type="button">Do Task</button>
+          <button id="task-close-btn" type="button">Cancel</button>
+        </div>
+      </div>
+
+      <!-- Ending / Failure Overlay -->
+      <div id="ending-overlay" class="hidden">
+        <div id="ending-title">THIS IS NOT OVER.</div>
+        <div id="ending-sub"></div>
+        <button id="ending-btn" class="hidden" type="button">Retry Chase</button>
+      </div>
+    </main>
+
+    <!-- BOTTOM: Dialogue Box -->
+    <footer id="dialogue-box" aria-live="polite">
+      <div id="dialogue-speaker">PROTAGONIST</div>
+      <div id="dialogue-text">I landed in the attic... Every room’s furniture is upside down! Only the attic is dark—let me head down to the living room and light the firewood stick beside the fireplace.</div>
+      <div id="dialogue-hint">[Space / Click] Continue</div>
+    </footer>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
