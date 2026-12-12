@@ -1,7 +1,7 @@
 class_name LivelyBot
 extends Node3D
 
-var tex_sheet: Texture2D = preload("res://assets/sprites/character_sheet.png")
+var tex_sheet: Texture2D
 
 var squash_pivot: Node3D
 var sprite: Sprite3D
@@ -24,7 +24,17 @@ var squash_scale := Vector3.ONE
 var facing_sign := 1.0
 
 
+func _resolve_tex(file_name: String) -> Texture2D:
+	var script_obj: Script = get_script() as Script
+	if script_obj != null and not script_obj.resource_path.is_empty():
+		var rel_path := script_obj.resource_path.get_base_dir().path_join("../assets/sprites/" + file_name).simplify_path()
+		if ResourceLoader.exists(rel_path):
+			return load(rel_path) as Texture2D
+	return load("res://assets/sprites/" + file_name) as Texture2D
+
+
 func _ready() -> void:
+	tex_sheet = _resolve_tex("character_sheet.png")
 	squash_pivot = Node3D.new()
 	add_child(squash_pivot)
 
@@ -35,7 +45,7 @@ func _ready() -> void:
 	sprite.pixel_size = 0.0052
 	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	sprite.shaded = true
-	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	sprite.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	sprite.position.y = 189.0 * sprite.pixel_size
 	squash_pivot.add_child(sprite)

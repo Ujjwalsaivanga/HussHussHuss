@@ -15,6 +15,8 @@ func _ready() -> void:
 	_gen.buffer_length = 0.25
 	_player.stream = _gen
 	_player.volume_db = -8.0
+	if AudioServer.get_bus_index("SFX") != -1:
+		_player.bus = "SFX"
 	add_child(_player)
 	_player.play()
 	_pb = _player.get_stream_playback() as AudioStreamGeneratorPlayback

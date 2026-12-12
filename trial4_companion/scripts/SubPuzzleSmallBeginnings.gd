@@ -2,12 +2,19 @@ class_name SubPuzzleSmallBeginnings
 extends Node3D
 
 signal puzzle_completed(consequences_count: int)
+signal puzzle_failed(reason: String)
+signal puzzle_closed
 signal puzzle_reset
 signal consequence_triggered(step_name: String)
+signal caption_emitted(text: String)
 
 @export var standalone_hud := true
 @export var manage_camera := true
 @export var girl_mirrored := true
+@export var puzzle_active := true
+@export var hud_layer := 10
+@export var show_close_button := false
+@export var use_main_game_audio := true
 
 const GRAVITY := 22.0
 const GIRL_SPEED := 6.6
@@ -18,11 +25,11 @@ const GIRL_HALF_W := 0.36
 const CAT_HALF_W := 0.28
 const ICE_HALF_W := 0.65
 
-var tex_gong: Texture2D = preload("res://assets/sprites/gong.png")
-var tex_door: Texture2D = preload("res://assets/sprites/exit_door.png")
-var tex_plank: Texture2D = preload("res://assets/sprites/plank.png")
-var tex_water: Texture2D = preload("res://assets/sprites/water_tile.png")
-var tex_stone_tile: Texture2D = preload("res://assets/sprites/stone_tile.png")
+var tex_gong: Texture2D
+var tex_door: Texture2D
+var tex_plank: Texture2D
+var tex_water: Texture2D
+var tex_stone_tile: Texture2D
 
 @onready var world_base: Node3D = $WorldBase
 @onready var world_pivot: Node3D = $WorldPivot
@@ -56,6 +63,7 @@ var lbl_active: Label
 var lbl_status: Label
 var lbl_trolls: Label
 var lbl_hint: Label
+var btn_close: Button
 var lbl_context: Label3D
 
 var elapsed := 0.0
@@ -122,7 +130,168 @@ var door_scared_cd := 0.0
 var fx_particles: Array[Dictionary] = []
 
 
+func _resolve_tex(file_name: String) -> Texture2D:
+	var script_obj: Script = get_script() as Script
+	if script_obj != null and not script_obj.resource_path.is_empty():
+		var rel_path := script_obj.resource_path.get_base_dir().path_join("../assets/sprites/" + file_name).simplify_path()
+		if ResourceLoader.exists(rel_path):
+			return load(rel_path) as Texture2D
+	return load("res://assets/sprites/" + file_name) as Texture2D
+
+
+func _host_audio(cue: String) -> void:
+	if not use_main_game_audio:
+		return
+	var audio_mgr := get_node_or_null("/root/AudioManager")
+	var story_audio := get_node_or_null("/root/StoryAudio")
+	match cue:
+		"task_open":
+			if story_audio != null and story_audio.has_method("on_task_open"):
+				story_audio.call("on_task_open")
+		"task_close":
+			if story_audio != null and story_audio.has_method("on_task_close"):
+				story_audio.call("on_task_close")
+		"pebble":
+			if audio_mgr != null and audio_mgr.has_method("PlaySFX"):
+				audio_mgr.call("PlaySFX", "ui", "tick")
+		"world_tilt":
+			if story_audio != null and story_audio.has_method("on_miniature_tilt"):
+				story_audio.call("on_miniature_tilt")
+		"gong":
+			if audio_mgr != null and audio_mgr.has_method("PlaySFX"):
+				audio_mgr.call("PlaySFX", "story", "clang")
+				audio_mgr.call("PlaySFX", "story", "room_rumble")
+		"fire":
+			if story_audio != null and story_audio.has_method("on_fire_lit"):
+				story_audio.call("on_fire_lit")
+			elif audio_mgr != null and audio_mgr.has_method("PlaySFX"):
+				audio_mgr.call("PlaySFX", "world", "fire_crackle")
+		"obsidian":
+			if story_audio != null and story_audio.has_method("on_item_combine"):
+				story_audio.call("on_item_combine")
+		"interact":
+			if audio_mgr != null and audio_mgr.has_method("PlaySFX"):
+				audio_mgr.call("PlaySFX", "ui", "interact")
+		"fail":
+			if story_audio != null and story_audio.has_method("on_task_fail"):
+				story_audio.call("on_task_fail")
+		"win":
+			if story_audio != null and story_audio.has_method("on_task_success"):
+				story_audio.call("on_task_success")
+
+
+func open_puzzle(mirrored: bool = girl_mirrored) -> void:
+	girl_mirrored = mirrored
+	puzzle_active = true
+	visible = true
+	if hud_canvas != null:
+		hud_canvas.visible = standalone_hud
+	if cam != null:
+		cam.current = manage_camera
+	_host_audio("task_open")
+	_update_ui()
+	if lbl_status != null and not lbl_status.text.is_empty():
+		caption_emitted.emit(lbl_status.text)
+
+
+func close_puzzle() -> void:
+	puzzle_active = false
+	_host_audio("task_close")
+	puzzle_closed.emit()
+
+
+func set_puzzle_active(active: bool) -> void:
+	puzzle_active = active
+	if hud_canvas != null:
+		hud_canvas.visible = standalone_hud and active
+
+
+func set_mirrored(mirrored: bool) -> void:
+	girl_mirrored = mirrored
+	if is_inside_tree() and girl != null:
+		_update_ui()
+
+
+func is_solved() -> bool:
+	return won
+
+
+func get_state() -> Dictionary:
+	return {
+		"won": won,
+		"consequences": consequences,
+		"girl_mirrored": girl_mirrored,
+		"pebble_nudged": pebble_nudged,
+		"trigger_stone_hit": trigger_stone_hit,
+		"gate_open": gate_open,
+		"basin_level": basin_level,
+		"fire_revealed": fire_revealed,
+		"ice_x": ice_x,
+		"ice_y": ice_y,
+		"ice_in_chasm": ice_in_chasm,
+		"obsidian_ready": obsidian_ready,
+		"ramp_locked": ramp_locked,
+		"door_x": door_x,
+		"door_charmed": door_charmed,
+		"gx": gx,
+		"gy": gy,
+		"cx": cx,
+		"cy": cy,
+		"cat_loaf": cat_loaf,
+	}
+
+
+func apply_state(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	won = bool(data.get("won", won))
+	consequences = int(data.get("consequences", consequences))
+	girl_mirrored = bool(data.get("girl_mirrored", girl_mirrored))
+	pebble_nudged = bool(data.get("pebble_nudged", pebble_nudged))
+	trigger_stone_hit = bool(data.get("trigger_stone_hit", trigger_stone_hit))
+	gate_open = bool(data.get("gate_open", gate_open))
+	basin_level = float(data.get("basin_level", basin_level))
+	fire_revealed = bool(data.get("fire_revealed", fire_revealed))
+	ice_x = float(data.get("ice_x", ice_x))
+	ice_y = float(data.get("ice_y", ice_y))
+	ice_in_chasm = bool(data.get("ice_in_chasm", ice_in_chasm))
+	obsidian_ready = bool(data.get("obsidian_ready", obsidian_ready))
+	ramp_locked = bool(data.get("ramp_locked", ramp_locked))
+	door_x = float(data.get("door_x", door_x))
+	door_charmed = bool(data.get("door_charmed", door_charmed))
+	gx = float(data.get("gx", gx))
+	gy = float(data.get("gy", gy))
+	cx = float(data.get("cx", cx))
+	cy = float(data.get("cy", cy))
+	cat_loaf = bool(data.get("cat_loaf", cat_loaf))
+
+	pebble_mesh.visible = not trigger_stone_hit
+	gate_mesh.visible = not gate_open
+	basin_water_mesh.visible = basin_level > 0.02 and not obsidian_ready
+	basin_water_mesh.scale = Vector3(1.0, maxf(basin_level, 0.01), 1.35)
+	basin_water_mesh.position.y = 0.8 * basin_level
+	ice_mesh.visible = not obsidian_ready
+	ice_mesh.position = Vector3(ice_x, ice_y, 0.0)
+	obsidian_bridge_mesh.visible = obsidian_ready
+	if obsidian_ready:
+		fire_pit_mesh.visible = false
+		fire_stream_mesh.visible = false
+		target_angle = 0.0
+	elif trigger_stone_hit:
+		target_angle = deg_to_rad(-8.5)
+	lock_switch_mesh.position.y = 2.41 if ramp_locked else 2.46
+	door_sp.position.x = door_x
+	cat.set_loaf(cat_loaf)
+	_update_ui()
+
+
 func _ready() -> void:
+	tex_gong = _resolve_tex("gong.png")
+	tex_door = _resolve_tex("exit_door.png")
+	tex_plank = _resolve_tex("plank.png")
+	tex_water = _resolve_tex("water_tile.png")
+	tex_stone_tile = _resolve_tex("stone_tile.png")
+
 	sfx = SfxSynth.new()
 	add_child(sfx)
 
@@ -395,14 +564,23 @@ func _build_actors() -> void:
 
 func _build_hud() -> void:
 	hud_canvas = CanvasLayer.new()
+	hud_canvas.layer = hud_layer
 	hud_canvas.visible = standalone_hud
 	add_child(hud_canvas)
 
 	lbl_title = _make_label(Vector2(20, 12), Vector2(560, 28), 18, Color("#ffe89e"), hud_canvas)
 	lbl_title.text = "SMALL BEGINNINGS — One Tiny Nudge Tilts the Flat Earth"
 
-	lbl_trolls = _make_label(Vector2(960, 12), Vector2(300, 26), 15, Color("#ff9e9e"), hud_canvas)
+	lbl_trolls = _make_label(Vector2(900, 12), Vector2(280, 26), 15, Color("#ff9e9e"), hud_canvas)
 	lbl_trolls.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+	btn_close = Button.new()
+	btn_close.text = "✕ [Esc]"
+	btn_close.position = Vector2(1188, 8)
+	btn_close.size = Vector2(78, 30)
+	btn_close.visible = show_close_button
+	btn_close.pressed.connect(close_puzzle)
+	hud_canvas.add_child(btn_close)
 
 	lbl_chain = _make_label(Vector2(60, 40), Vector2(1160, 24), 13, Color("#b8e6ff"), hud_canvas)
 	lbl_chain.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -517,11 +695,19 @@ func _update_ui() -> void:
 func _show_status(msg: String, dur: float = 2.4) -> void:
 	lbl_status.text = msg
 	status_t = dur
+	if not msg.is_empty():
+		caption_emitted.emit(msg)
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not puzzle_active:
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
+			KEY_ESCAPE:
+				if show_close_button:
+					close_puzzle()
+					return
 			KEY_TAB, KEY_Q:
 				if not won:
 					active_idx = 1 - active_idx
@@ -563,6 +749,7 @@ func _trigger_action() -> void:
 		pebble_vx = 3.2
 		consequences += 1
 		sfx.play_pebble()
+		_host_audio("pebble")
 		consequence_triggered.emit("pebble_tapped")
 		_update_ui()
 		if active_idx == 1:
@@ -579,6 +766,7 @@ func _trigger_action() -> void:
 			door_charmed = true
 			consequences += 1
 			sfx.play_meow()
+			_host_audio("win")
 			cat.trigger_happy()
 			cat.say("Purr~ ♥", 2.0)
 			consequence_triggered.emit("door_charmed")
@@ -593,6 +781,7 @@ func _trigger_action() -> void:
 			_update_ui()
 			if cat_loaf:
 				sfx.play_meow()
+				_host_audio("interact")
 				shake_t = 0.1
 				_spawn_fx(Vector3(cx, cy + 0.1, 0.3), Color("#ffcf87"), 8)
 		return
@@ -601,6 +790,7 @@ func _trigger_action() -> void:
 		gate_open = true
 		gate_mesh.visible = false
 		sfx.play_gong()
+		_host_audio("gong")
 		shake_t = 0.2
 		_spawn_fx(Vector3(-8.4, 0.9, 0.2), Color("#ff7029"), 16)
 		girl.trigger_surprised()
@@ -614,6 +804,7 @@ func _ring_gong() -> void:
 	gong_ring_t = 1.0
 	shake_t = 0.22
 	sfx.play_gong()
+	_host_audio("gong")
 	var dir_txt := "RIGHT" if gong_dir == -1 else "LEFT"
 	_show_status("Gong! Flat earth tilts %s!" % dir_txt, 1.8)
 
@@ -644,6 +835,8 @@ func _spawn_fx(pos: Vector3, col: Color, count: int) -> void:
 
 
 func _process(delta: float) -> void:
+	if not puzzle_active:
+		return
 	var dt := minf(delta, 0.05)
 	elapsed += dt
 
@@ -715,6 +908,7 @@ func _step_small_beginning(dt: float) -> void:
 			gate_mesh.visible = false
 			consequences += 1
 			sfx.play_gong()
+			_host_audio("world_tilt")
 			shake_t = 0.32
 			consequence_triggered.emit("world_tilted")
 			_update_ui()
@@ -736,6 +930,7 @@ func _step_water_to_fire(dt: float) -> void:
 			fire_revealed = true
 			consequences += 1
 			sfx.play_fire()
+			_host_audio("fire")
 			consequence_triggered.emit("water_to_fire")
 			_update_ui()
 			girl.trigger_surprised()
@@ -827,6 +1022,7 @@ func _step_ice_physics(dt: float) -> void:
 		gong_dir = 0
 		consequences += 1
 		sfx.play_obsidian()
+		_host_audio("obsidian")
 		shake_t = 0.25
 		consequence_triggered.emit("obsidian_bridge")
 		_update_ui()
@@ -905,6 +1101,7 @@ func _step_girl(dt: float) -> void:
 		else:
 			gx = -7.0; gy = 1.0; gvx = 0.0; gvy = 0.0
 			consequences += 1; _update_ui()
+			puzzle_failed.emit("abyss_fall")
 
 
 func _step_cat(dt: float) -> void:
@@ -979,6 +1176,7 @@ func _step_ramp_and_door(dt: float) -> void:
 		ramp_locked = true
 		lock_switch_mesh.position.y = 2.41
 		sfx.play_pebble()
+		_host_audio("interact")
 		girl.trigger_happy(); girl.say("RAMP LOCKED!", 1.5)
 		_show_status("Ramp locked! Bring the Cat up to charm the Shy Door!", 2.5)
 
@@ -991,6 +1189,8 @@ func _step_ramp_and_door(dt: float) -> void:
 			door_scared_cd = 1.1
 			consequences += 1; _update_ui()
 			sfx.play_jump()
+			_host_audio("fail")
+			puzzle_failed.emit("shy_door_scared")
 			girl.trigger_surprised(); girl.say("HEY STOP!", 1.3)
 			_show_status("SHY DOOR IS SCARED OF HUMANS! Send the Cat!", 2.4)
 		door_x = 14.1 if door_x < 13.3 else 11.4
@@ -1022,6 +1222,7 @@ func _step_ramp_and_door(dt: float) -> void:
 	if door_charmed and absf(gx - door_sp.position.x) < 1.2 and gy >= 2.1 and absf(cx - door_sp.position.x) < 1.8 and cy >= 2.1:
 		won = true
 		sfx.play_win()
+		_host_audio("win")
 		girl.trigger_happy(); cat.trigger_happy()
 		girl.say("ONE TINY PEBBLE...", 4.0)
 		cat.say("...SAVED US! ♥", 4.0)

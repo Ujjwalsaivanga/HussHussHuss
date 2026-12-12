@@ -1,0 +1,107 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://scripts/SubPuzzleTaskModal.gd" id="1_modal"]
+[ext_resource type="PackedScene" path="res://scenes/SubPuzzle_SmallBeginnings.tscn" id="2_sub"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
+bg_color = Color(0.0588235, 0.0862745, 0.14902, 0.98)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.360784, 0.729412, 0.941176, 0.9)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[node name="SubPuzzleTaskModal" type="CanvasLayer"]
+layer = 20
+script = ExtResource("1_modal")
+
+[node name="Root" type="Control" parent="."]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Dimmer" type="ColorRect" parent="Root"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.02, 0.03, 0.06, 0.72)
+
+[node name="Panel" type="PanelContainer" parent="Root"]
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -580.0
+offset_top = -325.0
+offset_right = 580.0
+offset_bottom = 325.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="Margin" type="MarginContainer" parent="Root/Panel"]
+layout_mode = 2
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 10
+
+[node name="VBox" type="VBoxContainer" parent="Root/Panel/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Header" type="HBoxContainer" parent="Root/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="TitleLabel" type="Label" parent="Root/Panel/Margin/VBox/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.909804, 0.619608, 1)
+theme_override_font_sizes/font_size = 18
+text = "MINIATURE WORLD — SMALL BEGINNINGS"
+
+[node name="ResetButton" type="Button" parent="Root/Panel/Margin/VBox/Header"]
+layout_mode = 2
+text = "Reset [R]"
+
+[node name="CloseButton" type="Button" parent="Root/Panel/Margin/VBox/Header"]
+layout_mode = 2
+text = "Close [Esc]"
+
+[node name="ViewportContainer" type="SubViewportContainer" parent="Root/Panel/Margin/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+focus_mode = 0
+stretch = true
+
+[node name="SubViewport" type="SubViewport" parent="Root/Panel/Margin/VBox/ViewportContainer"]
+own_world_3d = true
+handle_input_locally = false
+size = Vector2i(1136, 540)
+render_target_update_mode = 4
+
+[node name="SubPuzzle_SmallBeginnings" parent="Root/Panel/Margin/VBox/ViewportContainer/SubViewport" instance=ExtResource("2_sub")]
+
+[node name="Footer" type="HBoxContainer" parent="Root/Panel/Margin/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="CaptionLabel" type="Label" parent="Root/Panel/Margin/VBox/Footer"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.721569, 0.901961, 1, 1)
+theme_override_font_sizes/font_size = 14
+text = "Tab/Q: Switch Girl/Cat • A/D: Move • Space/W: Jump • E/Click: Action • C: Cam"
