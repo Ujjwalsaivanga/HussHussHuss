@@ -1,4 +1,18 @@
+class_name PendulumSubPuzzle
 extends Node3D
+
+signal stage_completed(stage_idx: int)
+signal puzzle_completed
+signal puzzle_failed(reason: String)
+signal puzzle_closed
+signal caption_emitted(text: String)
+
+@export var standalone_hud := true
+@export var manage_camera := true
+@export var mirrored_controls := true
+@export var puzzle_active := true
+@export var hud_layer := 10
+@export var use_main_game_audio := true
 
 enum Stage { POUR, SEESAW, TORTOISE, VICTORY }
 
@@ -9,22 +23,23 @@ const SLAB_DEPTH := 4.4
 const PLAYER_HALF_W := 0.36
 const CRATE_HALF_W := 0.62
 
-var tex_crate: Texture2D = preload("res://assets/sprites/crate.png")
-var tex_gong: Texture2D = preload("res://assets/sprites/gong.png")
-var tex_door: Texture2D = preload("res://assets/sprites/exit_door.png")
-var tex_tortoise: Texture2D = preload("res://assets/sprites/tortoise.png")
-var tex_stone: Texture2D = preload("res://assets/sprites/stone.png")
-var tex_grass: Texture2D = preload("res://assets/sprites/grass_top.png")
-var tex_dirt: Texture2D = preload("res://assets/sprites/dirt_side.png")
-var tex_plank: Texture2D = preload("res://assets/sprites/plank.png")
-var tex_water: Texture2D = preload("res://assets/sprites/water_tile.png")
-var tex_stone_tile: Texture2D = preload("res://assets/sprites/stone_tile.png")
+var tex_crate: Texture2D
+var tex_gong: Texture2D
+var tex_door: Texture2D
+var tex_tortoise: Texture2D
+var tex_stone: Texture2D
+var tex_grass: Texture2D
+var tex_dirt: Texture2D
+var tex_plank: Texture2D
+var tex_water: Texture2D
+var tex_stone_tile: Texture2D
 
 var cam: Camera3D
 var world_base: Node3D
 var world_pivot: Node3D
 var stage_root: Node3D
 var player_node: LivelyBot
+var hud_canvas: CanvasLayer
 
 var lbl_title: Label
 var lbl_stages: Label
@@ -93,12 +108,122 @@ var cam_wide := false
 var cam_look := Vector3.ZERO
 
 
+func _resolve_tex(file_name: String) -> Texture2D:
+	var script_obj: Script = get_script() as Script
+	if script_obj != null and not script_obj.resource_path.is_empty():
+		var rel_path := script_obj.resource_path.get_base_dir().path_join("../assets/sprites/" + file_name).simplify_path()
+		if ResourceLoader.exists(rel_path):
+			return load(rel_path) as Texture2D
+	return load("res://assets/sprites/" + file_name) as Texture2D
+
+
+func _host_audio(cue: String) -> void:
+	if not use_main_game_audio:
+		return
+	var audio_mgr := get_node_or_null("/root/AudioManager")
+	var story_audio := get_node_or_null("/root/StoryAudio")
+	match cue:
+		"task_open":
+			if story_audio != null and story_audio.has_method("on_task_open"):
+				story_audio.call("on_task_open")
+		"task_close":
+			if story_audio != null and story_audio.has_method("on_task_close"):
+				story_audio.call("on_task_close")
+		"gong":
+			if story_audio != null and story_audio.has_method("on_miniature_tilt"):
+				story_audio.call("on_miniature_tilt")
+			elif audio_mgr != null and audio_mgr.has_method("PlaySFX"):
+				audio_mgr.call("PlaySFX", "story", "clang")
+		"plug":
+			if audio_mgr != null and audio_mgr.has_method("PlaySFX"):
+				audio_mgr.call("PlaySFX", "ui", "interact")
+		"gate":
+			if audio_mgr != null and audio_mgr.has_method("PlaySFX"):
+				audio_mgr.call("PlaySFX", "world", "door_open")
+		"fail":
+			if story_audio != null and story_audio.has_method("on_task_fail"):
+				story_audio.call("on_task_fail")
+		"success":
+			if story_audio != null and story_audio.has_method("on_task_success"):
+				story_audio.call("on_task_success")
+
+
+func open_puzzle(mirrored: bool = mirrored_controls) -> void:
+	mirrored_controls = mirrored
+	puzzle_active = true
+	visible = true
+	if hud_canvas != null:
+		hud_canvas.visible = standalone_hud
+	if cam != null:
+		cam.current = manage_camera
+	_host_audio("task_open")
+	if not lbl_title.text.is_empty():
+		caption_emitted.emit(lbl_title.text + " — " + lbl_hint.text)
+
+
+func close_puzzle() -> void:
+	puzzle_active = false
+	_host_audio("task_close")
+	puzzle_closed.emit()
+
+
+func set_puzzle_active(active: bool) -> void:
+	puzzle_active = active
+	if hud_canvas != null:
+		hud_canvas.visible = standalone_hud and active
+
+
+func set_mirrored(mirrored: bool) -> void:
+	mirrored_controls = mirrored
+	var tag := "Mirrored" if mirrored_controls else "Normal"
+	if stage == Stage.POUR:
+		lbl_hint.text = "Move: A/D (%s)  •  Jump: Space  •  Action: E/Click  •  Cam: C  •  Reset: R" % tag
+	elif stage == Stage.SEESAW:
+		lbl_hint.text = "Move: A/D (%s)  •  Jump: Space  •  Grab Box: E/Click  •  Cam: C  •  Reset: R" % tag
+	elif stage == Stage.TORTOISE:
+		lbl_hint.text = "Move: A/D (%s)  •  Jump: Space  •  Pace w/ tortoise!  •  Cam: C  •  Reset: R" % tag
+
+
+func is_solved() -> bool:
+	return stage == Stage.VICTORY
+
+
+func get_state() -> Dictionary:
+	return {
+		"stage": stage,
+		"mirrored_controls": mirrored_controls,
+	}
+
+
+func apply_state(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	mirrored_controls = bool(data.get("mirrored_controls", mirrored_controls))
+	var st := int(data.get("stage", stage))
+	if st != stage:
+		_enter_stage(st)
+	set_mirrored(mirrored_controls)
+
+
 func _ready() -> void:
+	tex_crate = _resolve_tex("crate.png")
+	tex_gong = _resolve_tex("gong.png")
+	tex_door = _resolve_tex("exit_door.png")
+	tex_tortoise = _resolve_tex("tortoise.png")
+	tex_stone = _resolve_tex("stone.png")
+	tex_grass = _resolve_tex("grass_top.png")
+	tex_dirt = _resolve_tex("dirt_side.png")
+	tex_plank = _resolve_tex("plank.png")
+	tex_water = _resolve_tex("water_tile.png")
+	tex_stone_tile = _resolve_tex("stone_tile.png")
+
 	_setup_env_and_lights()
 	_build_cosmos_and_base()
 	_build_player()
 	_build_camera()
 	_build_hud()
+	if cam != null:
+		cam.current = manage_camera
 	_enter_stage(Stage.POUR)
 
 	if "--test-stages" in OS.get_cmdline_user_args():
@@ -220,21 +345,23 @@ func _build_camera() -> void:
 
 
 func _build_hud() -> void:
-	var canvas := CanvasLayer.new()
-	add_child(canvas)
+	hud_canvas = CanvasLayer.new()
+	hud_canvas.layer = hud_layer
+	hud_canvas.visible = standalone_hud
+	add_child(hud_canvas)
 
-	lbl_title = _make_label(Vector2(20, 14), Vector2(420, 32), 20, Color("#fbf3e4"), canvas)
-	lbl_stages = _make_label(Vector2(740, 14), Vector2(520, 26), 14, Color("#b8cbe6"), canvas)
+	lbl_title = _make_label(Vector2(20, 14), Vector2(420, 32), 20, Color("#fbf3e4"), hud_canvas)
+	lbl_stages = _make_label(Vector2(740, 14), Vector2(520, 26), 14, Color("#b8cbe6"), hud_canvas)
 	lbl_stages.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	lbl_stages.text = "[1] Pour the World   [2] Seesaw   [3] Tortoise   [R] Reset"
 
-	lbl_balance = _make_label(Vector2(240, 48), Vector2(800, 28), 16, Color("#ffe196"), canvas)
+	lbl_balance = _make_label(Vector2(240, 48), Vector2(800, 28), 16, Color("#ffe196"), hud_canvas)
 	lbl_balance.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	lbl_status = _make_label(Vector2(240, 96), Vector2(800, 64), 22, Color.WHITE, canvas)
+	lbl_status = _make_label(Vector2(240, 96), Vector2(800, 64), 22, Color.WHITE, hud_canvas)
 	lbl_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	lbl_hint = _make_label(Vector2(140, 676), Vector2(1000, 28), 15, Color("#e8effa"), canvas)
+	lbl_hint = _make_label(Vector2(140, 676), Vector2(1000, 28), 15, Color("#e8effa"), hud_canvas)
 	lbl_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
@@ -454,7 +581,7 @@ func _setup_stage_pour() -> void:
 	gong_sp.pixel_size = 0.062
 	gong_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	gong_sp.shaded = true
-	gong_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	gong_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	gong_sp.position = Vector3(-4.2, 16.0 * gong_sp.pixel_size, -0.45)
 	stage_root.add_child(gong_sp)
 
@@ -477,7 +604,7 @@ func _setup_stage_pour() -> void:
 	door_sp.texture = tex_door
 	door_sp.pixel_size = 0.062
 	door_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	door_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	door_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	door_sp.position = Vector3(-10.1, 3.2 + 18.0 * door_sp.pixel_size, -0.35)
 	stage_root.add_child(door_sp)
 
@@ -512,7 +639,7 @@ func _setup_stage_seesaw() -> void:
 	door_sp.texture = tex_door
 	door_sp.pixel_size = 0.065
 	door_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	door_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	door_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	door_sp.position = Vector3(SEESAW_DOOR_X, 18.0 * door_sp.pixel_size, -0.35)
 	stage_root.add_child(door_sp)
 
@@ -541,7 +668,7 @@ func _setup_stage_tortoise() -> void:
 	tortoise_sprite.pixel_size = 0.075
 	tortoise_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	tortoise_sprite.shaded = true
-	tortoise_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	tortoise_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	tortoise_sprite.position = Vector3(tortoise_x, 8.0 * tortoise_sprite.pixel_size, 0.2)
 	stage_root.add_child(tortoise_sprite)
 
@@ -549,7 +676,7 @@ func _setup_stage_tortoise() -> void:
 	door_sp.texture = tex_door
 	door_sp.pixel_size = 0.065
 	door_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	door_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	door_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	door_sp.position = Vector3(SEESAW_DOOR_X, 18.0 * door_sp.pixel_size, -0.35)
 	stage_root.add_child(door_sp)
 
@@ -573,6 +700,8 @@ func _setup_stage_victory() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not puzzle_active:
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_1:
@@ -603,6 +732,7 @@ func _trigger_action() -> void:
 			target_world_angle = deg_to_rad(8.5)
 			shake_t = 0.25
 			player_node.trigger_happy()
+			_host_audio("gong")
 			_show_status("Gong struck! World leans left!", 2.0)
 		else:
 			_shoot_stone_auto()
@@ -633,6 +763,8 @@ func _shoot_stone_auto() -> void:
 func _show_status(msg: String, dur: float = 2.0) -> void:
 	lbl_status.text = msg
 	status_t = dur
+	if not msg.is_empty():
+		caption_emitted.emit(msg)
 
 
 func _spawn_dust() -> void:
@@ -651,6 +783,8 @@ func _spawn_dust() -> void:
 
 
 func _process(delta: float) -> void:
+	if not puzzle_active:
+		return
 	var dt := minf(delta, 0.05)
 	elapsed += dt
 
@@ -685,7 +819,8 @@ func _process(delta: float) -> void:
 	if on_ground and spd_ratio > 0.3 and randf() < 0.14:
 		_spawn_dust()
 
-	_update_drone_camera(dt)
+	if manage_camera and cam != null:
+		_update_drone_camera(dt)
 
 
 func _update_drone_camera(dt: float) -> void:
@@ -721,10 +856,10 @@ func _update_dust(dt: float) -> void:
 
 
 func _get_move_x() -> float:
-	# Mirrored left-right controls (D/Right -> left -1.0, A/Left -> right +1.0)
+	# Mirrored left-right controls by default (D/Right -> left -1.0, A/Left -> right +1.0)
 	var r := 1.0 if (Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) else 0.0
 	var l := 1.0 if (Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)) else 0.0
-	return (r - l) * -1.0
+	return (r - l) * (-1.0 if mirrored_controls else 1.0)
 
 
 func _update_pour(dt: float) -> void:
@@ -748,6 +883,7 @@ func _update_pour(dt: float) -> void:
 			target_world_angle = deg_to_rad(3.2)
 			shake_t = 0.16
 			player_node.trigger_happy()
+			_host_audio("plug")
 			_show_status("Crack plugged! Jump onto raft & shoot the gate!", 2.2)
 	crate_mesh.position = Vector3(crate_x, crate_y, 0.0)
 
@@ -765,6 +901,7 @@ func _update_pour(dt: float) -> void:
 			gate_mesh.visible = false
 			shake_t = 0.2
 			player_node.trigger_happy()
+			_host_audio("gate")
 			sp.queue_free()
 			continue
 		if sx > -13.0 and sx < 13.0 and sy > -7.0:
@@ -788,6 +925,8 @@ func _update_pour(dt: float) -> void:
 				if not water_drained:
 					water_drained = true
 					player_node.trigger_surprised()
+					_host_audio("fail")
+					puzzle_failed.emit("water_drained")
 					_show_status("Water drained through the crack! Plug first. [R]", 99.0)
 			else:
 				pit_water_h = minf(pit_water_h + 2.6 * dt, 4.05)
@@ -812,6 +951,8 @@ func _update_pour(dt: float) -> void:
 	_step_player_pour(dt, raft_dy)
 
 	if not fallen_dead and absf(px - (-10.1)) < 1.0 and absf(py - 3.2) < 1.2:
+		_host_audio("success")
+		stage_completed.emit(Stage.POUR)
 		_enter_stage(Stage.SEESAW)
 
 
@@ -913,11 +1054,15 @@ func _update_seesaw(dt: float) -> void:
 			tipping_lost = true
 			target_world_angle = deg_to_rad(-30.0)
 			player_node.trigger_surprised()
+			_host_audio("fail")
+			puzzle_failed.emit("seesaw_tipped")
 			_show_status("Right side tipped! Move crate left >= 3.0m. [R]", 99.0)
 
 	world_angle = lerpf(world_angle, target_world_angle, 1.0 - exp(-5.0 * dt))
 
 	if not tipping_lost and not fallen_dead and absf(px - SEESAW_DOOR_X) < 0.85 and absf(py) < 1.0:
+		_host_audio("success")
+		stage_completed.emit(Stage.SEESAW)
 		_enter_stage(Stage.TORTOISE)
 
 
@@ -950,12 +1095,17 @@ func _update_tortoise(dt: float) -> void:
 			tipping_lost = true
 			target_world_angle = deg_to_rad(-32.0)
 			player_node.trigger_surprised()
+			_host_audio("fail")
+			puzzle_failed.emit("tortoise_tipped")
 			_show_status("You rushed and tipped the world! Walk slowly. [R]", 99.0)
 
 	world_angle = lerpf(world_angle, target_world_angle, 1.0 - exp(-5.2 * dt))
 
 	if not tipping_lost and not fallen_dead and absf(px - SEESAW_DOOR_X) < 0.85 and absf(py) < 1.0:
+		_host_audio("success")
+		stage_completed.emit(Stage.TORTOISE)
 		_enter_stage(Stage.VICTORY)
+		puzzle_completed.emit()
 
 
 func _step_seesaw_player(dt: float, has_crate: bool) -> void:
@@ -1026,6 +1176,8 @@ func _step_seesaw_player(dt: float, has_crate: bool) -> void:
 		fallen_dead = true
 		if not tipping_lost:
 			player_node.trigger_surprised()
+			_host_audio("fail")
+			puzzle_failed.emit("abyss_fall")
 			_show_status("Fell off the flat earth! Press R to retry.", 99.0)
 
 
