@@ -7,7 +7,7 @@ signal puzzle_failed(reason: String)
 signal puzzle_closed
 signal caption_emitted(text: String)
 
-enum Stage { INTRO, POUR, SEESAW, TORTOISE, RELAY, VICTORY }
+enum Stage { INTRO, POUR, SEESAW, RELAY, VICTORY }
 enum IntroPhase { FIND_CHIT, CHIT_RIPPLE, GO_TO_TREE, STEP_TOP, DONE_WAIT }
 
 @export var standalone_hud := true
@@ -37,7 +37,6 @@ const INTRO_TREE_TOP_Y := 3.0
 var tex_crate: Texture2D
 var tex_gong: Texture2D
 var tex_door: Texture2D
-var tex_tortoise: Texture2D
 var tex_stone: Texture2D
 var tex_grass: Texture2D
 var tex_dirt: Texture2D
@@ -61,6 +60,7 @@ var lbl_balance: Label
 var lbl_status: Label
 var lbl_hint: Label
 var lbl_context: Label3D
+var _bold_font: SystemFont
 
 var stage: int = Stage.INTRO
 var world_angle := 0.0
@@ -129,7 +129,7 @@ var pour_timed_out := false
 var stones: Array[Dictionary] = []
 var dust_puffs: Array[Dictionary] = []
 
-# Stage 3, 4, 5: Seesaw, Tortoise & Relay
+# Stage 3 & 4: Seesaw & Relay
 const SEESAW_MIN_X := -7.5
 const SEESAW_MAX_X := 14.5
 const SEESAW_DOOR_X := 13.0
@@ -145,10 +145,6 @@ var crate_b_vx := 0.0
 var grabbing_idx := -1
 var grab_side := 1.0
 
-var tortoise_sprite: Sprite3D
-var tortoise_x := -0.7
-var tortoise_anim_t := 0.0
-var tortoise_started := false
 var tipping_lost := false
 var rock_stop_node: Node3D
 var fulcrum_node: Node3D
@@ -284,17 +280,15 @@ func apply_state(data: Dictionary) -> void:
 func get_stage_title(st: int) -> String:
 	match st:
 		Stage.INTRO:
-			return "1. First Ripple — Inverted World"
+			return "1. FIRST RIPPLE"
 		Stage.POUR:
-			return "2. Floodgate Chain (60s)"
+			return "2. FLOODGATE CHAIN (60s)"
 		Stage.SEESAW:
-			return "3. Counterbalance — Weight × Distance"
-		Stage.TORTOISE:
-			return "4. Walking Counterweight — Patience"
+			return "3. COUNTERBALANCE"
 		Stage.RELAY:
-			return "5. Far Threshold — Relay Bridge"
+			return "4. FAR THRESHOLD"
 		_:
-			return "Miniature World Balanced!"
+			return "PUZZLE COMPLETE"
 
 
 func configure_single_level(target_stage: Stage, mirrored: bool = mirrored_controls) -> void:
@@ -309,7 +303,6 @@ func _ready() -> void:
 	tex_crate = _resolve_tex("crate.png")
 	tex_gong = _resolve_tex("gong.png")
 	tex_door = _resolve_tex("exit_door.png")
-	tex_tortoise = _resolve_tex("tortoise.png")
 	tex_stone = _resolve_tex("stone.png")
 	tex_grass = _resolve_tex("grass_top.png")
 	tex_dirt = _resolve_tex("dirt_side.png")
@@ -357,21 +350,13 @@ func _ready() -> void:
 		assert(not tipping_lost and not fallen_dead, "Stage 3 tipped at spawn!")
 		crate_a_x = -5.5; crate_b_x = -2.5; px = SEESAW_DOOR_X; py = 0.0
 		_process(0.016)
-		assert(stage == Stage.TORTOISE, "Stage 3 did not advance to Stage 4!")
-		assert(not tipping_lost and not fallen_dead and not tortoise_started, "Stage 4 Tortoise glitch at spawn!")
-		px = 1.0
-		_process(0.016)
-		assert(tortoise_started, "Stage 4 Tortoise failed to start after crossing fulcrum!")
-		tortoise_x = -3.8
-		px = SEESAW_DOOR_X; py = 0.0
-		_process(0.016)
-		assert(stage == Stage.RELAY, "Stage 4 did not advance to Stage 5!")
+		assert(stage == Stage.RELAY, "Stage 3 did not advance to Stage 4 Relay!")
 		for i in range(30):
 			_process(0.016)
-		assert(not tipping_lost and not fallen_dead, "Stage 5 Relay tipped at spawn!")
+		assert(not tipping_lost and not fallen_dead, "Stage 4 Relay tipped at spawn!")
 		crate_b_x = -3.0; px = RELAY_DOOR_X; py = 0.0
 		_process(0.016)
-		assert(stage == Stage.VICTORY, "Stage 5 Relay did not advance to VICTORY!")
+		assert(stage == Stage.VICTORY, "Stage 4 Relay did not advance to VICTORY!")
 		# Verify single_level_mode isolates one stage and completes cleanly on its own
 		single_level_mode = true
 		initial_stage = Stage.SEESAW
@@ -516,23 +501,27 @@ func _build_camera() -> void:
 
 
 func _build_hud() -> void:
+	_bold_font = SystemFont.new()
+	_bold_font.font_names = PackedStringArray(["Arial", "Helvetica Neue", "DejaVu Sans", "Sans-Serif"])
+	_bold_font.font_weight = 800
+
 	hud_canvas = CanvasLayer.new()
 	hud_canvas.layer = hud_layer
 	hud_canvas.visible = standalone_hud
 	add_child(hud_canvas)
 
-	lbl_title = _make_label(Vector2(20, 14), Vector2(460, 32), 20, Color("#fbf3e4"), hud_canvas)
+	lbl_title = _make_label(Vector2(20, 14), Vector2(460, 32), 21, Color("#fbf3e4"), hud_canvas)
 	lbl_stages = _make_label(Vector2(560, 14), Vector2(700, 26), 14, Color("#b8cbe6"), hud_canvas)
 	lbl_stages.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	lbl_stages.text = "[R] Reset" if single_level_mode else "[1] Intro  [2] Pour  [3] Seesaw  [4] Tortoise  [5] Relay  [R] Reset"
+	lbl_stages.text = "[R] RESET" if single_level_mode else "[1] L1  [2] L2  [3] L3  [4] L4  [R] RESET"
 
-	lbl_balance = _make_label(Vector2(240, 48), Vector2(800, 28), 16, Color("#ffe196"), hud_canvas)
+	lbl_balance = _make_label(Vector2(200, 48), Vector2(880, 28), 16, Color("#ffe196"), hud_canvas)
 	lbl_balance.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	lbl_status = _make_label(Vector2(180, 94), Vector2(920, 72), 22, Color.WHITE, hud_canvas)
+	lbl_status = _make_label(Vector2(140, 94), Vector2(1000, 76), 24, Color.WHITE, hud_canvas)
 	lbl_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	lbl_hint = _make_label(Vector2(80, 676), Vector2(1120, 28), 15, Color("#e8effa"), hud_canvas)
+	lbl_hint = _make_label(Vector2(80, 674), Vector2(1120, 30), 15, Color("#e8effa"), hud_canvas)
 	lbl_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
@@ -540,9 +529,11 @@ func _make_label(pos: Vector2, sz: Vector2, fsize: int, col: Color, parent: Node
 	var l := Label.new()
 	l.position = pos
 	l.size = sz
+	if _bold_font != null:
+		l.add_theme_font_override("font", _bold_font)
 	l.add_theme_font_size_override("font_size", fsize)
 	l.add_theme_color_override("font_color", col)
-	l.add_theme_color_override("font_shadow_color", Color(0.04, 0.05, 0.09, 0.9))
+	l.add_theme_color_override("font_shadow_color", Color(0.04, 0.05, 0.09, 0.95))
 	l.add_theme_constant_override("shadow_offset_x", 2)
 	l.add_theme_constant_override("shadow_offset_y", 2)
 	parent.add_child(l)
@@ -639,22 +630,15 @@ func _clear_stage_nodes() -> void:
 
 
 func _refresh_stage_hint() -> void:
-	var tag := "Mirrored" if mirrored_controls else "Normal"
 	match stage:
 		Stage.INTRO:
-			lbl_hint.text = "Move: WASD / Arrow Keys   •   Touch the glowing relic, then climb the tall tree"
-		Stage.POUR:
-			lbl_hint.text = "Move: A/D (%s)  •  Jump: Space  •  Gong / Grab Crate / Stone: E or Click  •  Cam: C  •  Reset: R" % tag
-		Stage.SEESAW:
-			lbl_hint.text = "Move: A/D (%s)  •  Jump: Space  •  Grab Crates: E/Click  •  Balance >= 13.0  •  Cam: C  •  Reset: R" % tag
-		Stage.TORTOISE:
-			lbl_hint.text = "Move: A/D (%s)  •  Jump: Space  •  Match Tortoise pace & hop hurdles!  •  Cam: C  •  Reset: R" % tag
-		Stage.RELAY:
-			lbl_hint.text = "Move: A/D (%s)  •  Jump: Space  •  Haul Blue Crate LEFT to counterbalance!  •  Cam: C  •  Reset: R" % tag
+			lbl_hint.text = "MOVE: WASD / ARROWS"
+		Stage.POUR, Stage.SEESAW, Stage.RELAY:
+			lbl_hint.text = "MOVE: A / D  •  JUMP: SPACE  •  ACTION: E / CLICK  •  CAM: C  •  RESET: R"
 		Stage.VICTORY:
-			lbl_hint.text = "[R] Replay Puzzle" if single_level_mode else "1: Intro  •  2: Pour  •  3: Seesaw  •  4: Tortoise  •  5: Relay Bridge"
+			lbl_hint.text = "[R] REPLAY" if single_level_mode else "1: INTRO  •  2: POUR  •  3: COUNTERBALANCE  •  4: RELAY"
 	if lbl_stages != null:
-		lbl_stages.text = "[R] Reset" if single_level_mode else "[1] Intro  [2] Pour  [3] Seesaw  [4] Tortoise  [5] Relay  [R] Reset"
+		lbl_stages.text = "[R] RESET" if single_level_mode else "[1] L1  [2] L2  [3] L3  [4] L4  [R] RESET"
 
 
 func _enter_stage(new_stage: int) -> void:
@@ -685,8 +669,6 @@ func _enter_stage(new_stage: int) -> void:
 			_setup_stage_pour()
 		Stage.SEESAW:
 			_setup_stage_seesaw()
-		Stage.TORTOISE:
-			_setup_stage_tortoise()
 		Stage.RELAY:
 			_setup_stage_relay()
 		Stage.VICTORY:
@@ -706,8 +688,8 @@ func _setup_stage_intro() -> void:
 	intro_climbing = false
 	intro_done_t = 0.0
 
-	lbl_title.text = "1. First Ripple — Inverted World"
-	_show_status("A strange golden spark glows inside the miniature...", 2.6)
+	lbl_title.text = "1. FIRST RIPPLE"
+	_show_status("FIND THE GLOWING RELIC. REACH THE GATE.", 3.4)
 
 	var disc := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
@@ -872,8 +854,8 @@ func _setup_stage_pour() -> void:
 	cam.position = Vector3(px * 0.72, 3.8, 7.6)
 	cam_look = Vector3(px * 0.72, 0.7, -0.6)
 	cam.look_at(cam_look, Vector3.UP)
-	lbl_title.text = "2. Floodgate Chain (60s)"
-	_show_status("60s! Plug BOTH cracks first, then shoot Gate from the Raft!", 3.0)
+	lbl_title.text = "2. FLOODGATE CHAIN (60s)"
+	_show_status("FIND A WAY ACROSS. REACH THE GATE.", 3.2)
 
 	_add_slab_block(-12.2, -9.8, 1.85, 3.0)
 	_add_slab_block(-9.8, -5.6, -2.2, 0.9)
@@ -1002,8 +984,8 @@ func _setup_stage_seesaw() -> void:
 	cam.position = Vector3(px * 0.72, 3.8, 7.6)
 	cam_look = Vector3(px * 0.72, 0.7, -0.6)
 	cam.look_at(cam_look, Vector3.UP)
-	lbl_title.text = "3. Counterbalance — Weight × Distance"
-	_show_status("Each crate weighs 2.0. Haul BOTH left so Left Torque >= 13.0!", 3.2)
+	lbl_title.text = "3. COUNTERBALANCE"
+	_show_status("BALANCE THE WORLD. REACH THE GATE.", 3.2)
 
 	_add_slab_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.85)
 	_add_hurdle(7.6, 0.48, 0.55)
@@ -1031,46 +1013,6 @@ func _setup_stage_seesaw() -> void:
 	stage_root.add_child(door_sp)
 
 
-func _setup_stage_tortoise() -> void:
-	fulcrum_node.visible = true
-	rock_stop_node.visible = true
-	px = -0.6
-	py = 0.0
-	pz = 0.4
-	tortoise_x = -1.0
-	tortoise_started = false
-	target_world_angle = deg_to_rad(3.9)
-	world_angle = target_world_angle
-
-	cam.position = Vector3(px * 0.72, 3.8, 7.6)
-	cam_look = Vector3(px * 0.72, 0.7, -0.6)
-	cam.look_at(cam_look, Vector3.UP)
-	lbl_title.text = "4. Walking Counterweight — Patience"
-	_show_status("Cross the fulcrum to wake the Tortoise! Match its slow pace.", 3.2)
-
-	_add_slab_block(SEESAW_MIN_X, SEESAW_MAX_X, 0.0, 0.85)
-	_add_hurdle(4.6, 0.48, 0.50)
-	_add_hurdle(9.0, 0.48, 0.55)
-
-	tortoise_sprite = Sprite3D.new()
-	tortoise_sprite.texture = tex_tortoise
-	tortoise_sprite.hframes = 2
-	tortoise_sprite.pixel_size = 0.075
-	tortoise_sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	tortoise_sprite.shaded = true
-	tortoise_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	tortoise_sprite.position = Vector3(tortoise_x, 8.0 * tortoise_sprite.pixel_size, -0.25)
-	stage_root.add_child(tortoise_sprite)
-
-	var door_sp := Sprite3D.new()
-	door_sp.texture = tex_door
-	door_sp.pixel_size = 0.065
-	door_sp.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	door_sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	door_sp.position = Vector3(SEESAW_DOOR_X, 18.0 * door_sp.pixel_size, -0.35)
-	stage_root.add_child(door_sp)
-
-
 func _setup_stage_relay() -> void:
 	fulcrum_node.visible = true
 	rock_stop_node.visible = true
@@ -1088,8 +1030,8 @@ func _setup_stage_relay() -> void:
 	cam.position = Vector3(px * 0.72, 3.8, 7.6)
 	cam_look = Vector3(px * 0.72, 0.7, -0.6)
 	cam.look_at(cam_look, Vector3.UP)
-	lbl_title.text = "5. Far Threshold — Relay Bridge"
-	_show_status("Door is at 15.6m! Grab the Blue Relay Crate [E] & haul it LEFT first!", 3.2)
+	lbl_title.text = "4. FAR THRESHOLD"
+	_show_status("REACH THE GATE.", 3.2)
 
 	_add_slab_block(SEESAW_MIN_X, RELAY_MAX_X, 0.0, 0.85)
 	_add_hurdle(10.4, 0.55, 0.62)
@@ -1123,11 +1065,11 @@ func _setup_stage_victory() -> void:
 	cam.position = Vector3(0.0, 5.2, 12.0)
 	cam.look_at(Vector3(0.0, 0.5, 0.0), Vector3.UP)
 	if single_level_mode:
-		lbl_title.text = "Puzzle Complete!"
-		lbl_status.text = "Miniature stabilized.\nPress [R] to replay."
+		lbl_title.text = "PUZZLE COMPLETE!"
+		lbl_status.text = "GATE REACHED.\nPRESS [R] TO REPLAY."
 	else:
-		lbl_title.text = "Miniature World Balanced!"
-		lbl_status.text = "Every tiny shift echoed across the miniature.\nPress [1]–[5] to replay any puzzle."
+		lbl_title.text = "ALL 4 PUZZLES COMPLETE!"
+		lbl_status.text = "PRESS [1]–[4] TO REPLAY ANY LEVEL."
 
 	_add_slab_block(-7.0, 7.0, 0.0, 0.9)
 	var door_sp := Sprite3D.new()
@@ -1154,9 +1096,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				if not single_level_mode:
 					_enter_stage(Stage.SEESAW)
 			KEY_4:
-				if not single_level_mode:
-					_enter_stage(Stage.TORTOISE)
-			KEY_5:
 				if not single_level_mode:
 					_enter_stage(Stage.RELAY)
 			KEY_R:
@@ -1269,8 +1208,6 @@ func _process(delta: float) -> void:
 			_update_pour(dt)
 		Stage.SEESAW:
 			_update_seesaw(dt)
-		Stage.TORTOISE:
-			_update_tortoise(dt)
 		Stage.RELAY:
 			_update_relay(dt)
 
@@ -1387,9 +1324,9 @@ func _update_intro(dt: float) -> void:
 
 	if intro_phase == IntroPhase.CHIT_RIPPLE:
 		intro_ripple_t += dt
-		if intro_ripple_t >= 1.8:
+		if intro_ripple_t >= 1.6:
 			intro_phase = IntroPhase.GO_TO_TREE
-			_show_status("Climb the tall glowing tree to trace the ripple!", 3.0)
+			_show_status("REACH THE GATE AT THE TOP.", 3.0)
 
 	if intro_phase == IntroPhase.STEP_TOP:
 		intro_step_t += dt
@@ -1402,7 +1339,7 @@ func _update_intro(dt: float) -> void:
 			intro_done_t = 0.0
 			player_node.trigger_happy()
 			_host_audio("success")
-			_show_status("One tiny touch tilted everything ahead...", 2.2)
+			_show_status("GATE REACHED!", 1.8)
 		return
 
 	if intro_phase == IntroPhase.DONE_WAIT:
@@ -1495,7 +1432,7 @@ func _update_intro(dt: float) -> void:
 			intro_ripple_t = 0.0
 			_host_audio("chit")
 			player_node.trigger_surprised()
-			_show_status("A golden ripple trembles! Climb the tall glowing tree!", 2.4)
+			_show_status("REACH THE GATE AT THE TOP.", 2.6)
 
 
 func _update_pour(dt: float) -> void:
@@ -1510,7 +1447,7 @@ func _update_pour(dt: float) -> void:
 			player_node.trigger_surprised()
 			_host_audio("fail")
 			puzzle_failed.emit("pour_timeout")
-			_show_status("TIME'S UP! Floodgate froze! Press R to retry.", 99.0)
+			_show_status("TIME'S UP! PRESS [R] TO RETRY.", 99.0)
 
 	var c1_txt := "OK" if crack1_plugged else "OPEN"
 	var c2_txt := "OK" if crack2_plugged else "OPEN"
@@ -1543,7 +1480,7 @@ func _update_pour(dt: float) -> void:
 			shake_t = 0.16
 			player_node.trigger_happy()
 			_host_audio("plug")
-			_show_status("Crack 1 plugged! Now plug Crack 2 on the right!", 2.2)
+			_show_status("CRACK 1 PLUGGED!", 1.8)
 	pour_crate1_mesh.position = Vector3(pour_crate1_x, pour_crate1_y, 0.0)
 
 	if not crack2_plugged:
@@ -1561,7 +1498,7 @@ func _update_pour(dt: float) -> void:
 			shake_t = 0.18
 			player_node.trigger_happy()
 			_host_audio("plug")
-			_show_status("BOTH cracks plugged! Hop to the Raft & shoot the Gate!", 2.4)
+			_show_status("CRACK 2 PLUGGED! REACH THE GATE!", 2.4)
 	pour_crate2_mesh.position = Vector3(pour_crate2_x, pour_crate2_y, 0.0)
 
 	var keep: Array[Dictionary] = []
@@ -1611,9 +1548,9 @@ func _update_pour(dt: float) -> void:
 					player_node.trigger_surprised()
 					_host_audio("fail")
 					puzzle_failed.emit("water_drained")
-					_show_status("Water drained through an open crack! Plug BOTH first. [R]", 99.0)
+					_show_status("WATER DRAINED! PRESS [R] TO RETRY.", 99.0)
 			else:
-				pit_water_h = minf(pit_water_h + 1.85 * dt, 2.35)
+				pit_water_h = minf(pit_water_h + 3.2 * dt, 2.35)
 				pit_water_mesh.visible = pit_water_h > 0.05
 				pit_water_mesh.scale.y = pit_water_h
 				pit_water_mesh.position = Vector3(-7.7, -2.2 + pit_water_h * 0.5, 0.0)
@@ -1627,18 +1564,16 @@ func _update_pour(dt: float) -> void:
 			stream_mesh.visible = false
 
 	var target_raft_y: float = maxf(-2.05, -2.2 + pit_water_h - 0.12)
-	var old_raft_y := raft_y
 	raft_y = lerpf(raft_y, target_raft_y, 1.0 - exp(-8.0 * dt))
 	raft_mesh.position.y = raft_y
-	var raft_dy := raft_y - old_raft_y
 
-	_step_player_pour(dt, raft_dy)
+	_step_player_pour(dt)
 
 	if not fallen_dead and not pour_timed_out and absf(px - (-11.0)) < 1.0 and absf(py - 1.85) < 1.2:
 		_finish_current_stage(Stage.POUR, Stage.SEESAW)
 
 
-func _step_player_pour(dt: float, raft_dy: float) -> void:
+func _step_player_pour(dt: float) -> void:
 	if fallen_dead or pour_timed_out:
 		if fallen_dead:
 			pvy -= GRAVITY * dt
@@ -1696,6 +1631,10 @@ func _step_player_pour(dt: float, raft_dy: float) -> void:
 		pour_crate2_x = clampf(nx - grab_side * sep, 2.0, 5.4)
 		pour_crate2_vx = pvx
 		nx = pour_crate2_x + grab_side * sep
+		if grab_side < 0.0 and pour_crate2_x <= 3.7 and pvx < -0.1:
+			grabbing_pour_c2 = false
+			pour_crate2_vx = -4.2
+			nx = maxf(nx, 2.75)
 	elif not crack2_plugged and py < 1.05 and absf(nx - pour_crate2_x) < sep:
 		if px >= pour_crate2_x:
 			pour_crate2_x = clampf(nx - sep, 2.0, 5.4)
@@ -1710,7 +1649,7 @@ func _step_player_pour(dt: float, raft_dy: float) -> void:
 	if nx >= -12.2 and nx <= -9.8 and py >= 1.55:
 		floor_y = 1.85
 	elif nx > -9.8 and nx < -5.6:
-		if nx >= -9.0 and nx <= -6.4 and py >= raft_y + 0.02:
+		if nx >= -9.0 and nx <= -6.4 and py >= raft_y - 0.15:
 			floor_y = raft_y + 0.14
 		else:
 			floor_y = -2.2
@@ -1737,8 +1676,6 @@ func _step_player_pour(dt: float, raft_dy: float) -> void:
 		py = floor_y
 		pvy = 0.0
 		on_ground = true
-		if absf(floor_y - (raft_y + 0.14)) < 0.01:
-			py += raft_dy
 	else:
 		py = ny
 		on_ground = false
@@ -1786,46 +1723,10 @@ func _update_seesaw(dt: float) -> void:
 	var net := right_t - left_t
 
 	lbl_balance.text = "Left Torque: %.1f   |   Right Torque: %.1f   (Need Left >= 13.0)" % [left_t, right_t]
-	_apply_seesaw_tilt(net, 2.2, "Right side tipped! Haul both crates LEFT! [R]", dt)
+	_apply_seesaw_tilt(net, 2.2, "WORLD TIPPED! PRESS [R] TO RETRY.", dt)
 
 	if not tipping_lost and not fallen_dead and absf(px - SEESAW_DOOR_X) < 0.85 and absf(py) < 1.0:
-		_finish_current_stage(Stage.SEESAW, Stage.TORTOISE)
-
-
-func _update_tortoise(dt: float) -> void:
-	_step_seesaw_player(dt, 0, SEESAW_MAX_X)
-
-	if px >= 0.6 and not tipping_lost:
-		tortoise_started = true
-
-	var pre_left := 4.0 * maxf(-tortoise_x, 0.0) + 1.0 * maxf(-px, 0.0)
-	var pre_right := 1.0 * maxf(px, 0.0)
-	var tortoise_waiting := false
-	if tortoise_started and not tipping_lost:
-		if pre_left - pre_right <= 5.0:
-			tortoise_x = maxf(tortoise_x - 1.05 * dt, -6.6)
-			tortoise_anim_t += dt * 4.5
-			if is_instance_valid(tortoise_sprite):
-				tortoise_sprite.frame = 0 if int(tortoise_anim_t) % 2 == 0 else 1
-		else:
-			tortoise_waiting = true
-			if is_instance_valid(tortoise_sprite):
-				tortoise_sprite.frame = 0
-	if is_instance_valid(tortoise_sprite):
-		tortoise_sprite.position.x = tortoise_x
-
-	var left_t := 4.0 * maxf(-tortoise_x, 0.0) + 1.0 * maxf(-px, 0.0)
-	var right_t := 1.0 * maxf(px, 0.0)
-	var net := right_t - left_t
-
-	var status_word := "WAITING FOR YOU" if tortoise_waiting else ("SAFE" if net <= 0.0 else ("WOBBLING!" if net <= 2.4 else "TIPPED!"))
-	lbl_balance.text = "Tortoise: 4 × %.1fm = %.1f   |   You: 1 × %.1fm = %.1f   [%s]" % [
-		maxf(-tortoise_x, 0.0), left_t, maxf(px, 0.0), right_t, status_word
-	]
-	_apply_seesaw_tilt(net, 2.4, "You rushed ahead of the Tortoise and tipped! [R]", dt)
-
-	if not tipping_lost and not fallen_dead and absf(px - SEESAW_DOOR_X) < 0.85 and absf(py) < 1.0:
-		_finish_current_stage(Stage.TORTOISE, Stage.RELAY)
+		_finish_current_stage(Stage.SEESAW, Stage.RELAY)
 
 
 func _update_relay(dt: float) -> void:
@@ -1846,7 +1747,7 @@ func _update_relay(dt: float) -> void:
 	var net := right_t - left_t
 
 	lbl_balance.text = "Left Torque: %.1f   |   Right Torque: %.1f   (Need >= 15.6 for Door!)" % [left_t, right_t]
-	_apply_seesaw_tilt(net, 2.2, "Too far right before hauling the Blue Crate LEFT! [R]", dt)
+	_apply_seesaw_tilt(net, 2.2, "WORLD TIPPED! PRESS [R] TO RETRY.", dt)
 
 	if not tipping_lost and not fallen_dead and absf(px - RELAY_DOOR_X) < 0.85 and absf(py) < 1.0:
 		_finish_current_stage(Stage.RELAY, Stage.VICTORY)

@@ -56,7 +56,8 @@ func _ready() -> void:
 		get_tree().quit()
 		return
 
-	if open_on_ready:
+	var is_root_scene := get_parent() == get_tree().root
+	if open_on_ready or is_root_scene:
 		open_task(mirrored_controls)
 	else:
 		visible = false

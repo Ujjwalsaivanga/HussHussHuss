@@ -2,6 +2,6 @@
 
 [ext_resource type="PackedScene" path="res://src/miniature/MiniaturePuzzle.tscn" id="1_base"]
 
-[node name="Level4_TortoiseCounterweight" instance=ExtResource("1_base")]
+[node name="Level4_RelayBridge" instance=ExtResource("1_base")]
 initial_stage = 3
 single_level_mode = true

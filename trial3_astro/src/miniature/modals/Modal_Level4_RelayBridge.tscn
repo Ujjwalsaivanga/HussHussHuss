@@ -2,6 +2,6 @@
 
 [ext_resource type="PackedScene" path="res://src/miniature/MiniatureTaskModal.tscn" id="1_modal"]
 
-[node name="Modal_Level5_RelayBridge" instance=ExtResource("1_modal")]
-level_stage = 4
+[node name="Modal_Level4_RelayBridge" instance=ExtResource("1_modal")]
+level_stage = 3
 single_level_mode = true
