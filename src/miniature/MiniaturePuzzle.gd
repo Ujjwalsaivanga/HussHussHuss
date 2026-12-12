@@ -500,6 +500,18 @@ func _build_camera() -> void:
 	add_child(cam)
 
 
+func _configure_hud_label(lbl: Label, a_left: float, a_top: float, a_right: float, a_bottom: float, font_px: int) -> void:
+	lbl.anchor_left = a_left
+	lbl.anchor_top = a_top
+	lbl.anchor_right = a_right
+	lbl.anchor_bottom = a_bottom
+	lbl.offset_left = 0.0
+	lbl.offset_top = 0.0
+	lbl.offset_right = 0.0
+	lbl.offset_bottom = 0.0
+	lbl.add_theme_font_size_override("font_size", font_px)
+
+
 func _build_hud() -> void:
 	_bold_font = SystemFont.new()
 	_bold_font.font_names = PackedStringArray(["Arial", "Helvetica Neue", "DejaVu Sans", "Sans-Serif"])
@@ -510,18 +522,32 @@ func _build_hud() -> void:
 	hud_canvas.visible = standalone_hud
 	add_child(hud_canvas)
 
-	lbl_title = _make_label(Vector2(20, 14), Vector2(460, 32), 21, Color("#fbf3e4"), hud_canvas)
-	lbl_stages = _make_label(Vector2(560, 14), Vector2(700, 26), 14, Color("#b8cbe6"), hud_canvas)
+	var vp_size := get_viewport().get_visible_rect().size if get_viewport() != null else Vector2(640.0, 360.0)
+	if vp_size.x <= 0.0 or vp_size.y <= 0.0:
+		vp_size = Vector2(
+			float(ProjectSettings.get_setting("display/window/size/viewport_width", 640)),
+			float(ProjectSettings.get_setting("display/window/size/viewport_height", 360))
+		)
+	var font_scale := clampf(vp_size.y / 720.0, 0.56, 1.0)
+
+	lbl_title = _make_label(Vector2.ZERO, Vector2(200, 24), maxi(11, int(round(21.0 * font_scale))), Color("#fbf3e4"), hud_canvas)
+	_configure_hud_label(lbl_title, 0.02, 0.02, 0.48, 0.10, maxi(11, int(round(21.0 * font_scale))))
+
+	lbl_stages = _make_label(Vector2.ZERO, Vector2(200, 24), maxi(9, int(round(14.0 * font_scale))), Color("#b8cbe6"), hud_canvas)
+	_configure_hud_label(lbl_stages, 0.48, 0.02, 0.98, 0.09, maxi(9, int(round(14.0 * font_scale))))
 	lbl_stages.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	lbl_stages.text = "[R] RESET" if single_level_mode else "[1] L1  [2] L2  [3] L3  [4] L4  [R] RESET"
 
-	lbl_balance = _make_label(Vector2(200, 48), Vector2(880, 28), 16, Color("#ffe196"), hud_canvas)
+	lbl_balance = _make_label(Vector2.ZERO, Vector2(200, 24), maxi(10, int(round(16.0 * font_scale))), Color("#ffe196"), hud_canvas)
+	_configure_hud_label(lbl_balance, 0.12, 0.075, 0.88, 0.14, maxi(10, int(round(16.0 * font_scale))))
 	lbl_balance.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	lbl_status = _make_label(Vector2(140, 94), Vector2(1000, 76), 24, Color.WHITE, hud_canvas)
+	lbl_status = _make_label(Vector2.ZERO, Vector2(200, 48), maxi(13, int(round(24.0 * font_scale))), Color.WHITE, hud_canvas)
+	_configure_hud_label(lbl_status, 0.08, 0.13, 0.92, 0.28, maxi(13, int(round(24.0 * font_scale))))
 	lbl_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
-	lbl_hint = _make_label(Vector2(80, 674), Vector2(1120, 30), 15, Color("#e8effa"), hud_canvas)
+	lbl_hint = _make_label(Vector2.ZERO, Vector2(200, 24), maxi(9, int(round(15.0 * font_scale))), Color("#e8effa"), hud_canvas)
+	_configure_hud_label(lbl_hint, 0.04, 0.915, 0.96, 0.985, maxi(9, int(round(15.0 * font_scale))))
 	lbl_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 

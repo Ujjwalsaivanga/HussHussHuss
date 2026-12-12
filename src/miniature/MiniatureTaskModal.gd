@@ -11,8 +11,10 @@ signal caption_emitted(text: String)
 @export var auto_close_on_win_sec := 0.0
 @export var level_stage: MiniaturePuzzle.Stage = MiniaturePuzzle.Stage.INTRO
 @export var single_level_mode := false
+@export var pause_background_tree := true
 
 @onready var root_control: Control = $Root
+@onready var vbox_layout: VBoxContainer = $Root/Panel/Margin/VBox
 @onready var sub_viewport: SubViewport = $Root/Panel/Margin/VBox/ViewportContainer/SubViewport
 @onready var puzzle: MiniaturePuzzle = $Root/Panel/Margin/VBox/ViewportContainer/SubViewport/MiniaturePuzzle
 @onready var lbl_title: Label = $Root/Panel/Margin/VBox/Header/TitleLabel
@@ -22,9 +24,27 @@ signal caption_emitted(text: String)
 
 var _is_open := false
 var _win_timer := -1.0
+var _did_pause_tree := false
+var _prev_tree_paused := false
+
+
+static func launch(parent: Node, target_stage: MiniaturePuzzle.Stage = MiniaturePuzzle.Stage.INTRO, on_completed: Callable = Callable(), mirrored: bool = true, auto_close_sec: float = 1.2) -> MiniatureTaskModal:
+	var packed := preload("res://src/miniature/MiniatureTaskModal.tscn")
+	var modal := packed.instantiate() as MiniatureTaskModal
+	modal.level_stage = target_stage
+	modal.single_level_mode = true
+	modal.mirrored_controls = mirrored
+	modal.auto_close_on_win_sec = auto_close_sec
+	modal.open_on_ready = true
+	if on_completed.is_valid():
+		modal.task_completed.connect(on_completed)
+	modal.task_closed.connect(modal.queue_free)
+	parent.add_child(modal)
+	return modal
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	puzzle.standalone_hud = false
 	puzzle.manage_camera = true
 	puzzle.single_level_mode = single_level_mode
@@ -33,8 +53,10 @@ func _ready() -> void:
 		puzzle._enter_stage(level_stage)
 	puzzle.set_mirrored(mirrored_controls)
 	puzzle.set_puzzle_active(false)
+	_apply_responsive_layout()
 	if single_level_mode:
-		lbl_title.text = puzzle.get_stage_title(level_stage) + " — THE BUTTERFLY EFFECT"
+		var compact := get_viewport().get_visible_rect().size.y <= 420.0
+		lbl_title.text = puzzle.get_stage_title(level_stage) if compact else (puzzle.get_stage_title(level_stage) + " — THE BUTTERFLY EFFECT")
 
 	if puzzle.hud_canvas != null:
 		puzzle.hud_canvas.visible = false
@@ -87,10 +109,46 @@ func _process(delta: float) -> void:
 			close_task()
 
 
+func _apply_responsive_layout() -> void:
+	var vp_h := get_viewport().get_visible_rect().size.y if get_viewport() != null else 360.0
+	var compact := vp_h > 0.0 and vp_h <= 420.0
+	var bold_font := SystemFont.new()
+	bold_font.font_names = PackedStringArray(["Arial", "Helvetica Neue", "DejaVu Sans", "Sans-Serif"])
+	bold_font.font_weight = 800
+	lbl_title.add_theme_font_override("font", bold_font)
+	lbl_caption.add_theme_font_override("font", bold_font)
+	lbl_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	lbl_caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if compact:
+		vbox_layout.add_theme_constant_override("separation", 4)
+		lbl_title.add_theme_font_size_override("font_size", 11)
+		lbl_caption.add_theme_font_size_override("font_size", 10)
+		btn_reset.add_theme_font_size_override("font_size", 10)
+		btn_close.add_theme_font_size_override("font_size", 10)
+	else:
+		vbox_layout.add_theme_constant_override("separation", 8)
+		lbl_title.add_theme_font_size_override("font_size", 18)
+		lbl_caption.add_theme_font_size_override("font_size", 14)
+
+
+func _restore_background_tree() -> void:
+	if _did_pause_tree and get_tree() != null:
+		get_tree().paused = _prev_tree_paused
+		_did_pause_tree = false
+
+
+func _exit_tree() -> void:
+	_restore_background_tree()
+
+
 func open_task(mirrored: bool = mirrored_controls) -> void:
 	_is_open = true
 	_win_timer = -1.0
 	mirrored_controls = mirrored
+	if pause_background_tree and get_tree() != null and get_parent() != get_tree().root and not _did_pause_tree:
+		_prev_tree_paused = get_tree().paused
+		get_tree().paused = true
+		_did_pause_tree = true
 	visible = true
 	root_control.visible = true
 	puzzle.open_puzzle(mirrored)
@@ -106,6 +164,7 @@ func close_task() -> void:
 	puzzle.close_puzzle()
 	visible = false
 	root_control.visible = false
+	_restore_background_tree()
 	task_closed.emit()
 
 
