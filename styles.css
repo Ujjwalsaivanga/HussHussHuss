@@ -91,6 +91,68 @@ html, body {
   border-color: var(--accent-warm);
 }
 
+.timer-pill {
+  background: #5b1824;
+  border-color: #f87171;
+  color: #fecaca;
+  font-weight: 800;
+}
+
+#bag-toggle.pop {
+  border-color: var(--accent-warm);
+  color: var(--accent-warm);
+  transform: scale(1.08);
+}
+
+#bag-drawer {
+  position: absolute;
+  top: 64px;
+  right: 84px;
+  z-index: 20;
+  width: 240px;
+  background: #1f1a29;
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+  padding: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bag-header {
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--accent-warm);
+}
+
+#bag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.82rem;
+  color: var(--text-main);
+}
+
+.bag-item {
+  background: #2b2438;
+  border: 1px solid #443959;
+  border-radius: 5px;
+  padding: 5px 8px;
+}
+
+#bag-combine-btn {
+  background: var(--accent-warm);
+  color: #1a1410;
+  border: none;
+  border-radius: 5px;
+  padding: 6px 10px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 #proto-panel {
   position: absolute;
   top: 64px;
@@ -146,7 +208,7 @@ html, body {
 
 #interact-prompt {
   position: absolute;
-  bottom: 14px;
+  bottom: 44px;
   left: 50%;
   transform: translateX(-50%);
   background: rgba(16, 14, 20, 0.88);
@@ -157,6 +219,158 @@ html, body {
   font-size: 0.85rem;
   font-weight: 600;
   pointer-events: none;
+}
+
+#caption-bar {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(12, 10, 18, 0.85);
+  border: 1px solid #594b70;
+  color: #e2d9f3;
+  padding: 4px 12px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  z-index: 12;
+}
+
+#fly-item {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  font-size: 1.5rem;
+  pointer-events: none;
+  z-index: 25;
+  transition: left 0.65s ease-in, top 0.65s ease-in, opacity 0.65s ease-in, transform 0.65s ease-in;
+}
+
+#ending-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 4, 8, 0.96);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  z-index: 30;
+}
+
+#ending-title {
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #fca5a5;
+}
+
+#ending-sub {
+  font-size: 0.95rem;
+  color: var(--text-muted);
+}
+
+#ending-btn {
+  background: var(--accent-warm);
+  color: #1a1410;
+  border: none;
+  border-radius: 6px;
+  padding: 8px 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* AMONG US-STYLE TASK PANEL */
+#task-modal {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(360px, 86%);
+  background: rgba(24, 20, 34, 0.94);
+  border: 2px solid var(--accent-warm);
+  border-radius: 10px;
+  padding: 16px 18px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.75);
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#task-title {
+  font-size: 0.82rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--accent-warm);
+}
+
+#task-desc {
+  font-size: 0.92rem;
+  color: var(--text-main);
+  line-height: 1.35;
+}
+
+#task-canvas {
+  width: 100%;
+  height: 160px;
+  background: #120f1a;
+  border: 1px solid #4d4066;
+  border-radius: 6px;
+  cursor: grab;
+  touch-action: none;
+}
+
+#task-canvas.scrub-cursor {
+  cursor: crosshair;
+}
+
+.task-bar-track {
+  width: 100%;
+  height: 16px;
+  background: #100d17;
+  border: 1px solid #4d4066;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+#task-bar-fill {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, #f2b866, #6ee7b7);
+  transition: width 0.08s linear;
+}
+
+.task-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.task-actions button {
+  border-radius: 6px;
+  padding: 7px 14px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--panel-border);
+}
+
+#task-action-btn {
+  background: var(--accent-warm);
+  color: #1a1410;
+  border-color: var(--accent-warm);
+}
+
+#task-action-btn:hover {
+  filter: brightness(1.08);
+}
+
+#task-close-btn {
+  background: #272133;
+  color: var(--text-muted);
 }
 
 /* BOTTOM DIALOGUE BOX */

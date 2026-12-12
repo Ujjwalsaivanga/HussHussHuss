@@ -64,19 +64,18 @@ export const ROOMS = {
 };
 
 export const LADDERS = {
-  bedroom: {
-    id: 'ladder_bedroom',
-    x: 135,
-    topY: 330,
-    bottomY: 490,
-    brokenBottomY: 432, // During limited-vision sequence, player needs 2 carts to reach!
-    width: 34,
-  },
   attic: {
     id: 'ladder_attic',
     x: 415,
     topY: 175,
     bottomY: 330,
+    width: 34,
+  },
+  bedroom: {
+    id: 'ladder_bedroom',
+    x: 135,
+    topY: 330,
+    bottomY: 490,
     width: 34,
   },
 };
@@ -101,7 +100,6 @@ export const ASSET_MANIFEST = {
   },
   sprites: {
     player: 'assets/sprites/player.png',
-    cart: 'assets/sprites/cart.png',
     miniature: 'assets/sprites/miniature.png',
     goldenKey: 'assets/sprites/golden_key.png',
   },

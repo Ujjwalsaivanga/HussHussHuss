@@ -56,6 +56,8 @@ class AudioManager {
       this.musicNode = null;
     }
 
+    if (!trackKey || trackKey === 'none') return;
+
     const customUrl = await this.tryLoadCustom(trackKey);
     if (customUrl) {
       const audio = new Audio(customUrl);

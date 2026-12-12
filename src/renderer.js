@@ -1,5 +1,4 @@
 import { ASSET_MANIFEST, CANVAS_H, CANVAS_W, HOUSE, LADDERS, ROOMS } from './config.js';
-import { countPlacedCarts } from './physics.js';
 
 const spriteCache = new Map();
 
@@ -31,7 +30,6 @@ function drawPlant(ctx, x, y, scale = 1) {
 }
 
 function drawBalconyPlants(ctx, startX, endX, floorY) {
-  // Railing
   ctx.strokeStyle = '#5c4b6e';
   ctx.lineWidth = 2;
   ctx.beginPath();
@@ -70,24 +68,35 @@ function drawLadder(ctx, x, topY, bottomY, width, highlight = false) {
   }
 }
 
-export function renderGame(ctx, state) {
-  const isDarkPhase = state.phase !== 'explore_warm';
-
-  // Camera shake during gravity event
+function drawRoomFurniture(ctx, room, upsideDown, drawFn) {
   ctx.save();
-  if (state.shakeTimer > 0) {
-    const mag = Math.min(7, state.shakeTimer * 5);
-    ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+  if (upsideDown) {
+    ctx.translate(0, room.y + room.floorY);
+    ctx.scale(1, -1);
   }
+  drawFn();
+  ctx.restore();
+}
 
-  // Sky / Night backdrop
+export function renderGame(ctx, state) {
   const skyGrad = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
-  skyGrad.addColorStop(0, isDarkPhase ? '#0d0b14' : '#1b1829');
-  skyGrad.addColorStop(1, isDarkPhase ? '#171222' : '#2b2238');
+  skyGrad.addColorStop(0, '#181424');
+  skyGrad.addColorStop(1, '#261f33');
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
 
-  // Subtle stars
+  ctx.save();
+  if (state.shakeTimer > 0) {
+    const mag = Math.min(7, state.shakeTimer * 6);
+    ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+  }
+
+  const cam = state.camera;
+  ctx.translate(CANVAS_W / 2, CANVAS_H / 2);
+  ctx.scale(cam.zoom, cam.zoom);
+  ctx.translate(-cam.x, -cam.y);
+
+  // Stars
   ctx.fillStyle = 'rgba(255,245,220,0.35)';
   for (let i = 0; i < 24; i++) {
     const sx = ((i * 137) % (CANVAS_W - 40)) + 20;
@@ -95,167 +104,253 @@ export function renderGame(ctx, state) {
     ctx.fillRect(sx, sy, 2, 2);
   }
 
-  // Ground line
   ctx.fillStyle = '#15121b';
   ctx.fillRect(0, HOUSE.groundFloorY, CANVAS_W, CANVAS_H - HOUSE.groundFloorY);
 
-  // --- ROOMS ---
-  // 1. Living Room (bottom-left)
-  ctx.fillStyle = isDarkPhase ? '#231d2b' : '#3d2c28';
+  // --- HOUSE ROOMS ---
+  ctx.fillStyle = '#3d2c28';
   ctx.fillRect(ROOMS.livingRoom.x, ROOMS.livingRoom.y, ROOMS.livingRoom.w, ROOMS.livingRoom.h);
 
-  // 2. Kitchen (bottom-right, same level as Living Room)
-  ctx.fillStyle = isDarkPhase ? '#1e212b' : '#33313b';
+  ctx.fillStyle = '#33313b';
   ctx.fillRect(ROOMS.kitchen.x, ROOMS.kitchen.y, ROOMS.kitchen.w, ROOMS.kitchen.h);
 
-  // 3. Bedroom (middle-left, above Living Room)
-  ctx.fillStyle = isDarkPhase ? '#261e2e' : '#443235';
+  ctx.fillStyle = '#443235';
   ctx.fillRect(ROOMS.bedroom.x, ROOMS.bedroom.y, ROOMS.bedroom.w, ROOMS.bedroom.h);
 
-  // 4. Balcony (middle-right, beside Bedroom — decorative only)
   ctx.fillStyle = 'rgba(25, 22, 36, 0.45)';
   ctx.fillRect(ROOMS.balcony.x, ROOMS.balcony.y, ROOMS.balcony.w, ROOMS.balcony.h);
   drawBalconyPlants(ctx, ROOMS.balcony.x + 16, ROOMS.balcony.x + ROOMS.balcony.w - 16, ROOMS.balcony.floorY);
 
-  // 5. Attic (top-left, above Bedroom — appears after gravity event)
-  if (state.atticUnlocked) {
-    ctx.fillStyle = '#1d1924';
-    ctx.fillRect(ROOMS.attic.x, ROOMS.attic.y, ROOMS.attic.w, ROOMS.attic.h);
+  ctx.fillStyle = state.atticIlluminated ? '#3a2d36' : '#16121c';
+  ctx.fillRect(ROOMS.attic.x, ROOMS.attic.y, ROOMS.attic.w, ROOMS.attic.h);
+  drawBalconyPlants(ctx, ROOMS.attic.x + 12, ROOMS.attic.x + ROOMS.attic.w - 12, ROOMS.attic.y);
 
-    // Top of the attic: another balcony with plants!
-    drawBalconyPlants(ctx, ROOMS.attic.x + 12, ROOMS.attic.x + ROOMS.attic.w - 12, ROOMS.attic.y);
+  // --- DOORS (Front Door, Kitchen Door, Kitchen Backdoor, Bedroom Hatch Door) ---
+  // Living Room Front Door (x = 90, won't open)
+  ctx.fillStyle = '#4f3529';
+  ctx.fillRect(90, 420, 10, 70);
+
+  // Kitchen Backdoor (x = 860, escape target with Golden Key)
+  ctx.fillStyle = state.chaseActive ? '#34d399' : '#4f3529';
+  ctx.fillRect(860, 420, 10, 70);
+
+  // Kitchen Door (between Living Room and Kitchen, x = 478)
+  if (state.kitchenDoorClosed) {
+    const shakeX = state.doorShakeTimer > 0 ? Math.sin(state.doorShakeTimer * 55) * 3 : 0;
+    ctx.fillStyle = '#6b4b35';
+    ctx.fillRect(476 + shakeX, 418, 8, 72);
   }
 
-  // --- FURNITURE & PROPS ---
-  // Living room sofa & lamp
-  ctx.fillStyle = '#753f3a';
-  ctx.fillRect(225, 452, 92, 38);
-  ctx.fillRect(218, 464, 106, 26);
-  ctx.fillStyle = '#4a3b32';
-  ctx.fillRect(352, 422, 6, 68);
-  ctx.fillStyle = isDarkPhase ? '#806d42' : '#f5cb75';
+  // Bedroom Door / Hatch during chase (x = 135, y = 326)
+  if (state.chaseActive && !state.bedroomDoorOpen) {
+    ctx.fillStyle = '#8b5e3c';
+    ctx.fillRect(133, 326, 38, 6);
+  }
+
+  // --- ROOM FURNITURE ---
+  const flip = state.furnitureUpsideDown;
+
+  drawRoomFurniture(ctx, ROOMS.livingRoom, flip, () => {
+    ctx.fillStyle = '#753f3a';
+    ctx.fillRect(190, 452, 72, 38);
+    ctx.fillRect(184, 464, 84, 26);
+
+    ctx.fillStyle = '#5e402b';
+    ctx.fillRect(415, 378, 44, 112);
+    ctx.fillStyle = '#785237';
+    ctx.fillRect(419, 384, 16, 100);
+    ctx.fillRect(439, 384, 16, 100);
+
+    if (!state.boxOnFloor) {
+      ctx.fillStyle = '#9c7349';
+      ctx.fillRect(422, 356, 30, 22);
+      ctx.strokeStyle = '#4a321e';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(422, 356, 30, 22);
+    }
+  });
+
+  if (state.boxOnFloor) {
+    ctx.fillStyle = '#b58b60';
+    ctx.fillRect(384, 468, 28, 22);
+    ctx.strokeStyle = '#4a321e';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(384, 468, 28, 22);
+  }
+
+  // Living Room Fireplace & Firewood Stick
+  ctx.fillStyle = '#4a353b';
+  ctx.fillRect(286, 434, 58, 56);
+  ctx.fillStyle = '#1f1518';
+  ctx.fillRect(298, 454, 34, 36);
+  ctx.fillStyle = '#ff8a3d';
   ctx.beginPath();
-  ctx.moveTo(340, 424);
-  ctx.lineTo(370, 424);
-  ctx.lineTo(363, 404);
-  ctx.lineTo(347, 404);
-  ctx.closePath();
+  ctx.arc(315, 478, 8, 0, Math.PI * 2);
   ctx.fill();
+  if (!state.hasLitStick && !state.atticIlluminated) {
+    ctx.fillStyle = '#7a4d2c';
+    ctx.fillRect(352, 478, 22, 6);
+  }
 
-  // Kitchen counter & fridge
-  ctx.fillStyle = '#535866';
-  ctx.fillRect(540, 444, 110, 46);
-  ctx.fillStyle = '#9aa4b8';
-  ctx.fillRect(536, 438, 118, 8);
-  ctx.fillStyle = '#7e8899';
-  ctx.fillRect(775, 392, 48, 98);
+  if (state.lampFixed && state.stool) {
+    const s = state.stool;
+    ctx.fillStyle = '#8b6548';
+    ctx.fillRect(s.x, s.y - s.h, s.w, 6);
+    ctx.fillStyle = '#6b4b34';
+    ctx.fillRect(s.x + 4, s.y - s.h + 6, 5, s.h - 6);
+    ctx.fillRect(s.x + s.w - 9, s.y - s.h + 6, 5, s.h - 6);
+  }
 
-  // Bedroom bed & desk
-  ctx.fillStyle = '#5c4252';
-  ctx.fillRect(280, 294, 105, 36);
-  ctx.fillStyle = '#d9cfc7';
-  ctx.fillRect(285, 290, 28, 12);
-  ctx.fillStyle = '#5e4332';
-  ctx.fillRect(190, 292, 58, 38);
+  // Kitchen furniture
+  drawRoomFurniture(ctx, ROOMS.kitchen, flip, () => {
+    ctx.fillStyle = '#535866';
+    ctx.fillRect(540, 444, 110, 46);
+    ctx.fillStyle = '#9aa4b8';
+    ctx.fillRect(536, 438, 118, 8);
+    ctx.fillStyle = state.clothLifted ? '#94a3b8' : '#e2e8f0';
+    ctx.fillRect(546, state.clothLifted ? 430 : 436, 28, 5);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(592, 424, 6, 14);
+    ctx.fillRect(592, 424, 14, 4);
+    ctx.fillStyle = '#7e8899';
+    ctx.fillRect(775, 392, 48, 98);
+  });
 
-  // Miniature House on Bedroom desk
-  const miniSprite = loadSprite('miniature');
-  if (miniSprite.loaded) {
-    ctx.save();
-    ctx.translate(218, 282);
-    if (state.miniatureTilted) ctx.rotate(-0.18);
-    ctx.drawImage(miniSprite.img, -14, -14, 28, 28);
-    ctx.restore();
-  } else {
-    ctx.save();
-    ctx.translate(218, 286);
-    if (state.miniatureTilted) ctx.rotate(-0.2);
-    ctx.fillStyle = '#d9b578';
-    ctx.fillRect(-12, -14, 24, 18);
-    ctx.fillStyle = '#9c4338';
+  if (state.sinkOverflowing) {
+    const wave = (Date.now() / 120) % 10;
+    ctx.fillStyle = 'rgba(96, 165, 250, 0.85)';
+    ctx.fillRect(598, 428 + wave, 4, 14);
+    ctx.fillRect(552, 484, 96, 6);
+  }
+
+  // Bedroom furniture (Suitcase in Bedroom at x=150..184, Desk+Miniature at x=190..248, Tall Lamp at x=262)
+  drawRoomFurniture(ctx, ROOMS.bedroom, flip, () => {
+    // Suitcase in Bedroom
+    ctx.fillStyle = state.suitcaseUnlocked ? '#6b4d38' : '#4f3526';
+    ctx.fillRect(150, 306, 32, 24);
+    ctx.strokeStyle = '#d4af37';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(150, 306, 32, 24);
+
+    // Bed
+    ctx.fillStyle = '#5c4252';
+    ctx.fillRect(280, 294, 105, 36);
+    ctx.fillStyle = '#d9cfc7';
+    ctx.fillRect(285, 290, 28, 12);
+
+    // Desk & Miniature
+    ctx.fillStyle = '#5e4332';
+    ctx.fillRect(190, 292, 58, 38);
+    ctx.fillStyle = state.drawerGlowing ? '#fde047' : '#422c20';
+    ctx.fillRect(198, 300, 42, 10);
+
+    // Miniature on desk
+    ctx.fillStyle = state.miniatureInspected ? '#93c5fd' : '#d9b578';
+    ctx.fillRect(208, 276, 20, 16);
+
+    // Tall floor lamp
+    ctx.fillStyle = '#4a3b32';
+    ctx.fillRect(259, 258, 6, 72);
+    ctx.fillRect(252, 326, 20, 4);
+    ctx.fillStyle = state.lampFixed ? '#ffe28a' : state.riddleRead ? '#b5d6ff' : '#7c6d56';
     ctx.beginPath();
-    ctx.moveTo(-15, -14);
-    ctx.lineTo(0, -26);
-    ctx.lineTo(15, -14);
+    ctx.moveTo(248, 260);
+    ctx.lineTo(276, 260);
+    ctx.lineTo(270, 238);
+    ctx.lineTo(254, 238);
     ctx.closePath();
     ctx.fill();
-    ctx.restore();
+  });
+
+  // Bedroom Vision Board & Dreamcatcher Wall Hook
+  ctx.fillStyle = state.sinkFixed && !state.visionBoardDone ? '#9a7852' : '#73583c';
+  ctx.fillRect(390, 234, 48, 34);
+  ctx.strokeStyle = '#473322';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(390, 234, 48, 34);
+  ctx.fillStyle = '#e5dccb';
+  ctx.fillRect(396, 240, 14, 18);
+  ctx.fillRect(416, 240, 14, 18);
+
+  // Wall hook for Dreamcatcher (x = 345, y = 250)
+  ctx.fillStyle = '#d4af37';
+  ctx.fillRect(343, 246, 4, 6);
+  if (state.dreamcatcherHung) {
+    ctx.strokeStyle = '#f2b866';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(345, 258, 8, 0, Math.PI * 2);
+    ctx.stroke();
   }
 
-  // Attic Golden Key
-  if (state.atticUnlocked && !state.goldenKeyCollected) {
-    ctx.fillStyle = '#3d334a';
-    ctx.fillRect(150, 145, 26, 30);
-    const keySprite = loadSprite('goldenKey');
-    if (keySprite.loaded) {
-      ctx.drawImage(keySprite.img, 153, 124, 20, 20);
-    } else {
-      ctx.fillStyle = '#ffd54f';
-      ctx.beginPath();
-      ctx.arc(163, 132, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillRect(161, 136, 4, 9);
+  // Fallen Obstacles during Chase
+  if (state.chaseActive && state.obstacles) {
+    for (const obs of state.obstacles) {
+      ctx.fillStyle = '#7c3f2c';
+      ctx.fillRect(obs.x, obs.y - obs.h, obs.w, obs.h);
+      ctx.strokeStyle = '#fca5a5';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(obs.x, obs.y - obs.h, obs.w, obs.h);
     }
+  }
+
+  // Attic Stick Holder & Task Objects
+  ctx.fillStyle = '#5b4b69';
+  ctx.fillRect(122, 136, 12, 16);
+  ctx.fillStyle = '#8b779e';
+  ctx.fillRect(119, 136, 18, 5);
+  if (state.atticIlluminated) {
+    ctx.fillStyle = '#7a4d2c';
+    ctx.fillRect(126, 124, 4, 14);
+    ctx.fillStyle = '#ffbe42';
+    ctx.beginPath();
+    ctx.arc(128, 121, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  if (!state.hasCleanBroom) {
+    ctx.strokeStyle = '#9e7b56';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(175, 171);
+    ctx.lineTo(202, 148);
+    ctx.stroke();
+    ctx.fillStyle = '#8b8378';
+    ctx.fillRect(170, 166, 12, 8);
+  }
+
+  if (!state.messCleaned) {
+    ctx.fillStyle = '#594a42';
+    ctx.beginPath();
+    ctx.arc(295, 171, 14, Math.PI, 0);
+    ctx.fill();
+  } else {
+    ctx.fillStyle = 'rgba(130, 245, 220, 0.32)';
+    ctx.beginPath();
+    ctx.arc(295, 168, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#a7f3d0';
+    ctx.fillRect(289, 165, 12, 8);
   }
 
   // --- LADDERS ---
-  const placedCarts = countPlacedCarts(state.carts);
-  const bedLadderBottom =
-    state.phase === 'limited_vision' && placedCarts < 2
-      ? LADDERS.bedroom.brokenBottomY
-      : LADDERS.bedroom.bottomY;
-  drawLadder(
-    ctx,
-    LADDERS.bedroom.x,
-    LADDERS.bedroom.topY,
-    bedLadderBottom,
-    LADDERS.bedroom.width,
-    state.phase === 'limited_vision' && placedCarts >= 2
-  );
-
-  if (state.atticUnlocked) {
-    drawLadder(
-      ctx,
-      LADDERS.attic.x,
-      LADDERS.attic.topY,
-      LADDERS.attic.bottomY,
-      LADDERS.attic.width,
-      true
-    );
-  }
-
-  // --- CARTS ---
-  const cartSprite = loadSprite('cart');
-  for (const cart of state.carts) {
-    if (cartSprite.loaded) {
-      ctx.drawImage(cartSprite.img, cart.x, cart.y - cart.h, cart.w, cart.h);
-    } else {
-      ctx.fillStyle = '#7b5b43';
-      ctx.fillRect(cart.x, cart.y - cart.h, cart.w, cart.h - 7);
-      ctx.fillStyle = '#a88462';
-      ctx.fillRect(cart.x + 3, cart.y - cart.h + 3, cart.w - 6, 6);
-      ctx.fillStyle = '#222';
-      ctx.beginPath();
-      ctx.arc(cart.x + 8, cart.y - 4, 5, 0, Math.PI * 2);
-      ctx.arc(cart.x + cart.w - 8, cart.y - 4, 5, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
+  drawLadder(ctx, LADDERS.attic.x, LADDERS.attic.topY, LADDERS.attic.bottomY, LADDERS.attic.width, false);
+  drawLadder(ctx, LADDERS.bedroom.x, LADDERS.bedroom.topY, LADDERS.bedroom.bottomY, LADDERS.bedroom.width, false);
 
   // --- HOUSE WALLS & FLOORS ---
   ctx.strokeStyle = '#635375';
   ctx.lineWidth = 4;
-  // Ground & Bedroom floors
   ctx.strokeRect(ROOMS.livingRoom.x, ROOMS.livingRoom.y, ROOMS.livingRoom.w + ROOMS.kitchen.w, ROOMS.livingRoom.h);
   ctx.strokeRect(ROOMS.bedroom.x, ROOMS.bedroom.y, ROOMS.bedroom.w, ROOMS.bedroom.h);
-  // Glass partition between Bedroom and decorative Balcony
+  ctx.strokeRect(ROOMS.attic.x, ROOMS.attic.y, ROOMS.attic.w, ROOMS.attic.h);
+
   ctx.strokeStyle = 'rgba(138, 180, 248, 0.45)';
   ctx.lineWidth = 3;
   ctx.beginPath();
   ctx.moveTo(HOUSE.midX, ROOMS.bedroom.y + 8);
   ctx.lineTo(HOUSE.midX, ROOMS.bedroom.floorY - 4);
   ctx.stroke();
-  // Balcony floor
+
   ctx.strokeStyle = '#635375';
   ctx.lineWidth = 4;
   ctx.beginPath();
@@ -263,19 +358,24 @@ export function renderGame(ctx, state) {
   ctx.lineTo(ROOMS.balcony.x + ROOMS.balcony.w, ROOMS.balcony.floorY);
   ctx.stroke();
 
-  if (state.atticUnlocked) {
-    ctx.strokeRect(ROOMS.attic.x, ROOMS.attic.y, ROOMS.attic.w, ROOMS.attic.h);
-  }
-
-  // Room labels (subtle)
-  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  // Room labels
+  ctx.fillStyle = 'rgba(255,255,255,0.24)';
   ctx.font = 'bold 11px sans-serif';
-  ctx.fillText('LIVING ROOM', ROOMS.livingRoom.x + 12, ROOMS.livingRoom.y + 18);
-  ctx.fillText('KITCHEN', ROOMS.kitchen.x + 12, ROOMS.kitchen.y + 18);
+  ctx.fillText('ATTIC', ROOMS.attic.x + 12, ROOMS.attic.y + 18);
   ctx.fillText('BEDROOM', ROOMS.bedroom.x + 12, ROOMS.bedroom.y + 18);
   ctx.fillText('BALCONY (DECORATIVE)', ROOMS.balcony.x + 12, ROOMS.balcony.y + 18);
-  if (state.atticUnlocked) {
-    ctx.fillText('ATTIC', ROOMS.attic.x + 12, ROOMS.attic.y + 18);
+  ctx.fillText('LIVING ROOM', ROOMS.livingRoom.x + 12, ROOMS.livingRoom.y + 18);
+  ctx.fillText('KITCHEN', ROOMS.kitchen.x + 12, ROOMS.kitchen.y + 18);
+
+  // --- COUNTERPART (During Final Chase) ---
+  if (state.chaseActive && state.counterpart) {
+    const c = state.counterpart;
+    ctx.fillStyle = '#09070d';
+    ctx.fillRect(c.x + 4, c.y + 12, 14, 30);
+    ctx.fillRect(c.x + 5, c.y, 12, 12);
+    ctx.fillStyle = '#ef4444';
+    ctx.fillRect(c.x + 7, c.y + 4, 3, 3);
+    ctx.fillRect(c.x + 12, c.y + 4, 3, 3);
   }
 
   // --- PLAYER ---
@@ -284,35 +384,58 @@ export function renderGame(ctx, state) {
   if (playerSprite.loaded) {
     ctx.drawImage(playerSprite.img, p.x, p.y, p.w, p.h);
   } else {
-    // Default pixel-art protagonist
     ctx.fillStyle = '#e8c4a2';
-    ctx.fillRect(p.x + 5, p.y + 2, 12, 12); // head
+    ctx.fillRect(p.x + 5, p.y + 2, 12, 12);
     ctx.fillStyle = '#3b2c40';
-    ctx.fillRect(p.x + 4, p.y, 14, 5); // hair
+    ctx.fillRect(p.x + 4, p.y, 14, 5);
     ctx.fillStyle = '#e06d53';
-    ctx.fillRect(p.x + 4, p.y + 14, 14, 16); // sweater
+    ctx.fillRect(p.x + 4, p.y + 14, 14, 16);
     ctx.fillStyle = '#2d3748';
-    ctx.fillRect(p.x + 5, p.y + 30, 5, 12); // left leg
-    ctx.fillRect(p.x + 12, p.y + 30, 5, 12); // right leg
+    ctx.fillRect(p.x + 5, p.y + 30, 5, 12);
+    ctx.fillRect(p.x + 12, p.y + 30, 5, 12);
+
+    if (state.hasLitStick) {
+      const sx = p.facing > 0 ? p.x + 18 : p.x - 2;
+      ctx.fillStyle = '#7a4d2c';
+      ctx.fillRect(sx, p.y + 14, 4, 12);
+      ctx.fillStyle = '#ffbe42';
+      ctx.beginPath();
+      ctx.arc(sx + 2, p.y + 12, 5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (!state.atticIlluminated && state.limitedVision) {
+      ctx.fillStyle = '#9fd3ff';
+      ctx.fillRect(p.facing > 0 ? p.x + 16 : p.x + 2, p.y + 16, 4, 6);
+    }
   }
 
-  // --- LIMITED VISION (Among Us-style radial visibility mask) ---
-  if (state.limitedVision) {
-    const px = p.x + p.w / 2;
-    const py = p.y + p.h / 2;
-    const grad = ctx.createRadialGradient(px, py, 48, px, py, 165);
-    grad.addColorStop(0, 'rgba(8, 6, 12, 0)');
-    grad.addColorStop(0.65, 'rgba(8, 6, 12, 0.72)');
-    grad.addColorStop(1, 'rgba(8, 6, 12, 0.96)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+  // --- ATTIC-ONLY DARKNESS & PHONE FLASHLIGHT ---
+  if (!state.atticIlluminated && state.limitedVision) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(ROOMS.attic.x, ROOMS.attic.y, ROOMS.attic.w, ROOMS.attic.h);
+    ctx.clip();
+
+    const inAttic = p.y + p.h <= HOUSE.atticFloorY + 20;
+    if (inAttic) {
+      const px = p.x + p.w / 2;
+      const py = p.y + p.h / 2;
+      const radius = state.hasLitStick ? 150 : 95;
+      const grad = ctx.createRadialGradient(px, py, 24, px, py, radius);
+      grad.addColorStop(0, 'rgba(255, 248, 220, 0.04)');
+      grad.addColorStop(0.6, 'rgba(8, 6, 12, 0.55)');
+      grad.addColorStop(1, 'rgba(6, 5, 10, 0.96)');
+      ctx.fillStyle = grad;
+    } else {
+      ctx.fillStyle = 'rgba(6, 5, 10, 0.93)';
+    }
+    ctx.fillRect(ROOMS.attic.x, ROOMS.attic.y, ROOMS.attic.w, ROOMS.attic.h);
+    ctx.restore();
   }
 
-  // --- PERIODIC / SCRIPTED LIGHT FLICKERING ---
+  ctx.restore();
+
   if (state.flickerAlpha > 0) {
     ctx.fillStyle = `rgba(5, 4, 8, ${state.flickerAlpha})`;
     ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
   }
-
-  ctx.restore();
 }
