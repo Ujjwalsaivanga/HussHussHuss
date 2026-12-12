@@ -7,6 +7,11 @@ func _assert(cond: bool, msg: String) -> void:
 		failures.append("ASSERT FAILED: " + msg)
 		push_error("ASSERT FAILED: " + msg)
 
+func _dismiss_dialogue(hud: GameHUD) -> void:
+	while hud.dialogue_panel.visible:
+		hud._advance_dialogue()
+		await get_tree().process_frame
+
 func _ready() -> void:
 	call_deferred("_run_tests")
 
@@ -19,162 +24,167 @@ func _run_tests() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 
-	var room: MainRoom = main.get_child(0) as MainRoom
-	var hud: GameHUD = main.get_child(1) as GameHUD
-	_assert(room != null and hud != null, "MainRoom and GameHUD instantiated")
-	_assert(GameState.current_stage == GameState.Stage.OPENING_BOOK, "Starts at OPENING_BOOK")
+	var world: HouseWorld = main.get_child(0) as HouseWorld
+	var tasks: TaskOverlay = main.get_child(1) as TaskOverlay
+	var hud: GameHUD = main.get_child(2) as GameHUD
+	_assert(world != null and tasks != null and hud != null, "HouseWorld, TaskOverlay, GameHUD instantiated")
+	_assert(GameState.current_stage == GameState.Stage.OPENING_MINIATURE, "Starts at OPENING_MINIATURE")
 
-	# 1. Opening: pick up misplaced book and return to bookshelf
-	room.player.position = room.book_red.position
-	room._on_player_interact(room.book_red)
-	_assert(room.player.held_item == room.book_red, "Picked up misplaced book")
-	room.player.position = room.bookshelf.position
-	room._on_player_interact(room.bookshelf)
-	_assert(GameState.book_returned, "Book returned to shelf")
+	await _dismiss_dialogue(hud)
 
-	# Wait for stone drop tween (~0.8s)
-	var waited := 0.0
-	while not GameState.stone_fell and waited < 2.0:
+	# 1. Tilt miniature -> fall into attic
+	world.player.position = world.showcase.position
+	world._on_player_interact(world.showcase)
+	var w := 0.0
+	while GameState.current_stage != GameState.Stage.ATTIC_LIGHT and w < 3.0:
 		await get_tree().create_timer(0.05).timeout
-		waited += 0.05
-	_assert(GameState.stone_fell, "Decorative stone fell onto center pivot")
-	_assert(GameState.current_stage == GameState.Stage.BALANCE, "Stage advanced to BALANCE")
-	_assert(room.compute_torque() < -500.0, "Initial room torque is strongly left-heavy")
+		w += 0.05
+	_assert(GameState.current_stage == GameState.Stage.ATTIC_LIGHT, "Tilted miniature -> fell into Attic")
+	_assert(world.player.position.y < -150.0, "Player is in attic")
+	_assert(world.pet_cat.position.y < -150.0, "Pet cat followed player to attic")
+	await _dismiss_dialogue(hud)
 
-	# 2. Balance puzzle: move backpack to right side & test undo first
-	var orig_bp: Vector2 = room.backpack.position
-	room.player.position = room.backpack.position
-	room._on_player_interact(room.backpack)
-	room.player.position = Vector2(90, 0)
-	room._on_player_interact(null)
-	_assert(absf(room.backpack.position.x - 104.0) < 20.0, "Backpack placed on right side")
-	room.undo_last_move()
-	_assert(room.backpack.position.distance_to(orig_bp) < 1.0, "Undo restored backpack position")
+	# 2. Light fireplace -> broom -> clean -> chit -> hatch
+	world._on_player_interact(world.attic_fireplace)
+	_assert(GameState.attic_lit and GameState.current_stage == GameState.Stage.ATTIC_CLEAN, "Attic fireplace lit")
+	await _dismiss_dialogue(hud)
 
-	# Solve balance by placing backpack around x=26 and chair at x=-106
-	room.player.position = room.backpack.position
-	room._on_player_interact(room.backpack)
-	room.player.position = Vector2(12, 0)
-	room._on_player_interact(null)
+	world._on_player_interact(world.broom_item)
+	_assert(GameState.has_broom, "Picked up broomstick")
+	await _dismiss_dialogue(hud)
+	world._on_player_interact(world.dust_mess)
+	_assert(GameState.attic_cleaned and GameState.current_stage == GameState.Stage.ATTIC_CHIT, "Cleaned mess -> glowing chit")
+	world._on_player_interact(world.glowing_chit)
+	_assert(GameState.chit_read and GameState.current_stage == GameState.Stage.COUNTERPART_DROP, "Read glowing chit")
+	await _dismiss_dialogue(hud)
 
-	room.player.position = room.chair.position
-	room._on_player_interact(room.chair)
-	room.player.position = Vector2(-120, 0)
-	room._on_player_interact(null)
-
-	var t_bal: float = room.compute_torque()
-	_assert(absf(t_bal) <= MainRoom.BALANCE_TOLERANCE, "Torque within tolerance: " + str(t_bal))
-
-	waited = 0.0
-	while not GameState.room_balanced and waited < 2.0:
+	# 3. Return via hatch -> counterpart drops glass
+	world._on_player_interact(world.attic_hatch)
+	_assert(world.player.position.y >= -10.0 and world.pet_cat.position.y >= -10.0, "Returned downstairs with cat")
+	w = 0.0
+	while not GameState.counterpart_dropped_glass and w < 3.5:
 		await get_tree().create_timer(0.05).timeout
-		waited += 0.05
-	_assert(GameState.room_balanced, "Room balanced and settled")
+		w += 0.05
+	_assert(GameState.counterpart_dropped_glass, "Counterpart dropped glass -> real glass shattered")
+	_assert(GameState.current_stage == GameState.Stage.TASK_SINK, "Stage -> TASK_SINK")
+	await _dismiss_dialogue(hud)
 
-	waited = 0.0
-	while GameState.current_stage != GameState.Stage.HIDDEN_KEY and waited < 2.0:
+	# 4. Task 1: Kitchen sink 3 valves
+	world._on_player_interact(world.kitchen_sink)
+	_assert(tasks.visible and tasks.active_task_id == "sink", "Sink task overlay opened")
+	for i in range(3):
+		tasks.valve_angles[i] = -PI * 0.5
+		tasks.stop_valve(i)
+	w = 0.0
+	while not GameState.sink_fixed and w < 2.0:
 		await get_tree().create_timer(0.05).timeout
-		waited += 0.05
-	_assert(GameState.current_stage == GameState.Stage.HIDDEN_KEY, "Clock pendulum dropped key -> HIDDEN_KEY")
+		w += 0.05
+	_assert(GameState.sink_fixed and GameState.current_stage == GameState.Stage.TASK_DIARY, "Sink fixed -> TASK_DIARY")
+	await _dismiss_dialogue(hud)
 
-	# 3. Hidden Key: verify floor grab fails, elevated grab succeeds; also move small table to uncover switch
-	room.player.position = Vector2(-150, 0)
-	room._on_player_interact(room.hidden_key)
-	_assert(not GameState.has_key, "Cannot grab hidden key from floor")
+	# 5. Task 2: Storage box & Mother's diary
+	world._on_player_interact(world.storage_box)
+	_assert(tasks.visible and tasks.active_task_id == "diary", "Diary overlay opened")
+	tasks.close_task(true)
+	_assert(GameState.diary_read and GameState.current_stage == GameState.Stage.TASK_NOTICE_BOARD, "Diary read -> TASK_NOTICE_BOARD")
+	await _dismiss_dialogue(hud)
 
-	room.player.position = room.small_table.position
-	room._on_player_interact(room.small_table)
-	room.player.position = Vector2(180, 0)
-	room._on_player_interact(null)
-	_assert(GameState.switch_revealed, "Moving small table uncovered wall switch")
-
-	room.player.position = Vector2(-148, -52)
-	room._on_player_interact(room.hidden_key)
-	_assert(GameState.has_key, "Collected brass key from upper shelf")
-	_assert(GameState.current_stage == GameState.Stage.LIGHT_SHADOW, "Stage advanced to LIGHT_SHADOW")
-
-	# 4. Light & Shadow: turn on wall switch, aim lamp at mirror, verify light hits symbol
-	room.player.position = room.wall_switch.position
-	room._on_player_interact(room.wall_switch)
-	_assert(GameState.lamp_on, "Lamp turned ON via wall switch")
-
-	GameState.lamp_angle_idx = 1
-	GameState.mirror_angle_idx = 1
-	room._update_lamp_visual()
-	room._update_mirror_visual()
-
-	# Check light blocker stops beam
-	var saved_pot: Vector2 = room.flowerpot.position
-	room.flowerpot.position = Vector2(92, MainRoom.DESK_TOP_Y - 35)
-	room._update_light_and_symbol(0.05)
-	_assert(not room._light_hits_symbol, "Flowerpot in beam path blocks reflected light")
-	room.flowerpot.position = saved_pot
-
-	waited = 0.0
-	while not GameState.symbol_revealed and waited < 2.0:
+	# 6. Task 3: Notice board spot-the-difference
+	world._on_player_interact(world.notice_board)
+	_assert(tasks.visible and tasks.active_task_id == "notice_board", "Notice board overlay opened")
+	for i in range(3):
+		tasks.mark_difference(i)
+	w = 0.0
+	while not GameState.notice_board_done and w < 2.0:
 		await get_tree().create_timer(0.05).timeout
-		waited += 0.05
-	_assert(GameState.symbol_revealed and GameState.compartment_open, "Butterfly symbol illuminated & compartment opened")
-	_assert(GameState.current_stage == GameState.Stage.MAGNET, "Stage advanced to MAGNET")
+		w += 0.05
+	_assert(GameState.has_item("dreamcatcher_incomplete"), "Obtained incomplete dreamcatcher")
+	_assert(GameState.current_stage == GameState.Stage.TASK_DINING_CLOTH, "Stage -> TASK_DINING_CLOTH")
+	await _dismiss_dialogue(hud)
 
-	# 5. Magnet: collect magnet, walk near all 3 metal pieces, trigger latch
-	room.player.position = room.compartment.position
-	room._on_player_interact(room.compartment)
-	_assert(GameState.has_magnet, "Collected horseshoe magnet")
+	# 7. Task 4: Dining cloth -> Code paper
+	world._on_player_interact(world.dining_cloth)
+	_assert(tasks.visible and tasks.active_task_id == "dining_cloth", "Dining cloth overlay opened")
+	tasks.close_task(true)
+	_assert(GameState.has_item("code_paper"), "Collected folded code paper")
+	_assert(GameState.current_stage == GameState.Stage.TASK_SUITCASE, "Stage -> TASK_SUITCASE")
+	await _dismiss_dialogue(hud)
 
-	for mp in room.metal_pieces:
-		room.player.position = mp.position
-		await get_tree().create_timer(0.1).timeout
-	_assert(GameState.metal_collected.size() == 3, "Magnet pulled all 3 metal pieces")
+	# 8. Task 5: Suitcase -> Tassel
+	world._on_player_interact(world.suitcase)
+	_assert(tasks.visible and tasks.active_task_id == "suitcase", "Suitcase keypad opened")
+	tasks.submit_suitcase_code("0000")
+	_assert(not tasks.suitcase_unlocked, "Wrong code rejected")
+	tasks.submit_suitcase_code(GameState.SUITCASE_CODE)
+	_assert(tasks.suitcase_unlocked, "Correct code unlocked suitcase")
+	tasks.close_task(true)
+	_assert(GameState.has_item("missing_tassel"), "Collected missing tassel")
+	_assert(GameState.current_stage == GameState.Stage.RESTORE_DREAMCATCHER, "Stage -> RESTORE_DREAMCATCHER")
+	await _dismiss_dialogue(hud)
 
-	room.player.position = room.window_latch.position
-	room._on_player_interact(room.window_latch)
-	_assert(GameState.window_open, "Window latch released and window opened")
-	_assert(GameState.current_stage == GameState.Stage.WIND, "Stage advanced to WIND")
+	# 9. Combine dreamcatcher + tassel -> Hide warning
+	_assert(GameState.combine_dreamcatcher(), "Combined tassel & dreamcatcher")
+	_assert(GameState.has_item("dreamcatcher_restored"), "Inventory has restored dreamcatcher")
+	_assert(GameState.current_stage == GameState.Stage.HIDE_WARNING, "Stage -> HIDE_WARNING")
+	await _dismiss_dialogue(hud)
 
-	# 6. Wind: open curtains, turn on fan aimed left; verify cardboard_box on desk blocks airflow first
-	room.player.position = room.curtains.position
-	room._on_player_interact(room.curtains)
-	_assert(GameState.curtains_open, "Curtains opened")
+	# 10. Kitchen door close -> Barricade -> 3 Knocks -> Reopen
+	world.player.position = Vector2(370, 0)
+	world._on_player_interact(world.kitchen_door)
+	_assert(GameState.kitchen_door_closed and GameState.current_stage == GameState.Stage.BARRICADE_KITCHEN, "Kitchen door closed")
+	world._on_player_interact(world.kitchen_chair)
+	world._on_player_interact(world.kitchen_crate)
+	_assert(GameState.barricade_count == 2 and GameState.current_stage == GameState.Stage.KITCHEN_KNOCKS, "Door barricaded -> knocking begins")
 
-	room.player.position = room.fan.position
-	room._on_player_interact(room.fan)
-	_assert(GameState.fan_on and GameState.fan_angle_idx == 0, "Fan switched ON aiming left")
-	_assert(not room.evaluate_airflow(), "Cardboard box on desk blocks wind corridor")
-
-	# Move cardboard box off the desk
-	room.player.position = room.cardboard_box.position
-	room._on_player_interact(room.cardboard_box)
-	room.player.position = Vector2(210, 0)
-	room._on_player_interact(null)
-	_assert(room.evaluate_airflow(), "Airflow reaches pinwheel once box is cleared")
-
-	waited = 0.0
-	while not GameState.pinwheel_activated and waited < 2.5:
+	w = 0.0
+	while not GameState.knocks_done and w < 4.5:
 		await get_tree().create_timer(0.05).timeout
-		waited += 0.05
-	_assert(GameState.pinwheel_activated and GameState.door_power_on, "Pinwheel powered exit door")
-	_assert(GameState.current_stage == GameState.Stage.FINAL_EXIT, "Stage advanced to FINAL_EXIT")
+		w += 0.05
+	_assert(GameState.knocks_done, "3 knocks & mother voice completed")
+	await _dismiss_dialogue(hud)
 
-	# 7. Final Exit: unlock door
-	room.player.position = room.exit_door.position
-	room._on_player_interact(room.exit_door)
-	_assert(GameState.door_unlocked, "Exit door unlocked")
-	_assert(GameState.current_stage == GameState.Stage.COMPLETED, "Game reached COMPLETED state")
-	_assert(hud.win_overlay.visible, "Win overlay shown")
+	world._on_player_interact(world.kitchen_door)
+	_assert(GameState.current_stage == GameState.Stage.HANG_DREAMCATCHER, "Reopened door -> loud crash in bedroom")
+	_assert(not world.mini_counterpart_spr.visible, "Miniature is empty at bedroom discovery")
+	await _dismiss_dialogue(hud)
 
-	# Check progressive hints API
-	GameState.reset_all()
-	var h1: String = GameState.request_next_hint()
-	var h2: String = GameState.request_next_hint()
-	_assert(not h1.is_empty() and h1 != h2, "Progressive hints work across tiers")
+	# 11. Hang dreamcatcher -> Drawer opens -> Golden key -> CLANG + Final Chase
+	world._on_player_interact(world.wall_hook)
+	_assert(GameState.dreamcatcher_hung and GameState.current_stage == GameState.Stage.SEARCH_DRAWER, "Dreamcatcher hung -> drawer opened")
+	await _dismiss_dialogue(hud)
+
+	world._on_player_interact(world.bedroom_drawer)
+	_assert(tasks.visible and tasks.active_task_id == "drawer", "Drawer search opened")
+	tasks.close_task(true)
+	w = 0.0
+	while GameState.current_stage != GameState.Stage.FINAL_CHASE and w < 2.5:
+		await get_tree().create_timer(0.05).timeout
+		w += 0.05
+	_assert(GameState.has_golden_key and GameState.current_stage == GameState.Stage.FINAL_CHASE, "Golden key -> FINAL_CHASE active")
+	_assert(world.counterpart.active, "Counterpart pursuing player")
+	_assert(hud.chase_panel.visible, "Chase timer visible")
+
+	# 12. Verify chase fail & restart only restarts chase
+	world._on_counterpart_caught()
+	_assert(hud.fail_overlay.visible, "Failure overlay shown when caught")
+	GameState.restart_chase_only()
+	hud.fail_overlay.visible = false
+	GameState.is_modal_open = false
+	_assert(GameState.current_stage == GameState.Stage.FINAL_CHASE and GameState.has_golden_key and GameState.sink_fixed, "Chase restart preserves puzzle progress")
+
+	# 13. Open bedroom door (unlocked!) -> unlock front door -> Ending
+	world._on_player_interact(world.bedroom_door)
+	_assert(GameState.bedroom_door_open_chase, "Bedroom door opened with single E press")
+	world._on_player_interact(world.front_door)
+	_assert(GameState.front_door_unlocked and GameState.current_stage == GameState.Stage.ENDING, "Front door unlocked -> ENDING")
+	_assert(hud.end_overlay.visible, "Ending overlay triggered")
 
 	main.queue_free()
 	await get_tree().process_frame
 	PixelArt.clear_cache()
 
 	if failures.is_empty():
-		print("ALL VERIFICATION CHECKS PASSED (7 stages + undo + blockers + hints)")
+		print("ALL GDD PROTOTYPE VERIFICATION CHECKS PASSED (12 stages + cat + tasks + chase retry + ending)")
 		get_tree().quit(0)
 	else:
 		for f in failures:
