@@ -228,8 +228,8 @@ func _init() -> void:
 		lamp_modal = bed.get("_lamp_modal")
 		lamp_modal.puzzle.call("_finish_current_stage", MiniaturePuzzle.Stage.INTRO, MiniaturePuzzle.Stage.POUR)
 		await create_timer(1.45).timeout
-		if bed.get("_lamp_modal") != null or bed.get("_modal_open") or bed.player.movement_locked:
-			errors.append("Bedroom lamp modal did not close and unlock player after win")
+		if bed.get("_lamp_modal") != null or bed.get("_modal_open"):
+			errors.append("Bedroom lamp modal did not close after win")
 		if not bool(gs.get("lamp_puzzle_solved")) or gs.call("has_item", "chit_riddle"):
 			errors.append("Lamp solved state or chit_riddle consumption missing after win")
 		if int(gs.get("story_step")) != 4:
@@ -238,6 +238,8 @@ func _init() -> void:
 			errors.append("Objective mismatch after lamp win: " + String(gs.get("objective_text")))
 
 		await create_timer(1.5).timeout
+		if bed.player.movement_locked:
+			errors.append("Player remained movement-locked after restore_gravity() finished")
 		if bed.room_world.scale != Vector2.ONE or bed.room_world.position != Vector2.ZERO:
 			errors.append("restore_gravity() failed after lamp win")
 	bed.queue_free()

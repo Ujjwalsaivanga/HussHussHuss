@@ -251,6 +251,16 @@ func _apply_room_flip_immediate(flipped: bool) -> void:
 		cat.walk_bounds = _cat_bounds_from_walkable()
 
 
+func _set_room_colliders_disabled(disabled: bool) -> void:
+	if room_world == null:
+		return
+	for child in room_world.get_children():
+		if child is CollisionObject2D:
+			for sub in child.get_children():
+				if sub is CollisionShape2D:
+					(sub as CollisionShape2D).disabled = disabled
+
+
 func restore_gravity() -> void:
 	if _is_restoring or room_world == null:
 		return
@@ -262,15 +272,24 @@ func restore_gravity() -> void:
 	if _gravity_tween != null and _gravity_tween.is_valid():
 		_gravity_tween.kill()
 
+	_set_room_colliders_disabled(true)
+	if player != null:
+		player.velocity = Vector2.ZERO
+		player.movement_locked = true
+	if cat != null:
+		cat.set_process(false)
+		cat.reset_trail()
+
+	# Player's 16x10 foot collider spans [y - 10, y], so reflecting across 180 maps y -> 370 - y.
 	var target_player_y := clampf(
-		float(ROOM_HEIGHT) - player.position.y,
+		float(ROOM_HEIGHT) - player.position.y + 10.0,
 		FLOOR_RECT.position.y + 10.0,
-		FLOOR_RECT.end.y - 6.0
+		FLOOR_RECT.end.y
 	) if player != null else 200.0
 	var target_cat_y := clampf(
 		float(ROOM_HEIGHT) - cat.position.y,
-		FLOOR_RECT.position.y + 8.0,
-		FLOOR_RECT.end.y - 4.0
+		FLOOR_RECT.position.y + 6.0,
+		FLOOR_RECT.end.y - 8.0
 	) if cat != null else 206.0
 
 	_gravity_tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -284,9 +303,13 @@ func restore_gravity() -> void:
 	_gravity_tween.finished.connect(func() -> void:
 		room_world.scale = Vector2.ONE
 		room_world.position = Vector2.ZERO
+		_set_room_colliders_disabled(false)
+		if player != null and not _modal_open:
+			player.movement_locked = false
 		if cat != null:
 			cat.walk_bounds = _cat_bounds_from_walkable()
 			cat.reset_trail()
+			cat.set_process(true)
 		_is_restoring = false
 		_shake_timer = _shake_duration
 		_play_sfx("story", "rumble")
@@ -652,9 +675,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				gs.set_story_step(0)
 				_apply_room_flip_immediate(true)
 				if player != null:
-					player.position.y = clampf(float(ROOM_HEIGHT) - player.position.y, 30.0, 210.0)
+					player.position.y = clampf(float(ROOM_HEIGHT) - player.position.y + 10.0, 30.0, 218.0)
 				if cat != null:
-					cat.position.y = clampf(float(ROOM_HEIGHT) - cat.position.y, 28.0, 208.0)
+					cat.position.y = clampf(float(ROOM_HEIGHT) - cat.position.y, 28.0, 212.0)
 					cat.reset_trail()
 		elif event.keycode == KEY_1 and gs != null:
 			_play_sfx("ui", "interact")

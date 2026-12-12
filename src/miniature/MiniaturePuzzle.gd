@@ -63,6 +63,7 @@ var lbl_context: Label3D
 var _bold_font: SystemFont
 
 var stage: int = Stage.INTRO
+var _victory_source_stage: int = Stage.INTRO
 var world_angle := 0.0
 var target_world_angle := 0.0
 var elapsed := 0.0
@@ -1259,11 +1260,12 @@ func _process(delta: float) -> void:
 func _update_drone_camera(dt: float) -> void:
 	var target_pos: Vector3
 	var target_look: Vector3
-	if stage == Stage.INTRO:
+	var cam_stage := _victory_source_stage if (stage == Stage.VICTORY and single_level_mode and not standalone_hud) else stage
+	if cam_stage == Stage.INTRO:
 		target_pos = Vector3(px * 0.85, py + 4.4, pz + 7.2)
 		target_look = Vector3(px * 0.85, py + 0.9, pz - 1.8)
-	elif cam_wide or stage == Stage.VICTORY:
-		var cx := 0.0 if (stage == Stage.POUR or stage == Stage.VICTORY) else 3.8
+	elif cam_wide or cam_stage == Stage.VICTORY:
+		var cx := 0.0 if (cam_stage == Stage.POUR or cam_stage == Stage.VICTORY) else 3.8
 		target_pos = Vector3(cx, 6.8, 17.5)
 		target_look = Vector3(cx, 0.2, -0.3)
 	else:
@@ -1326,7 +1328,13 @@ func _finish_current_stage(completed_st: int, next_st: int) -> void:
 	_host_audio("success")
 	stage_completed.emit(completed_st)
 	if single_level_mode:
-		_enter_stage(Stage.VICTORY)
+		_victory_source_stage = completed_st
+		if not standalone_hud:
+			stage = Stage.VICTORY
+			pvx = 0.0
+			_refresh_stage_hint()
+		else:
+			_enter_stage(Stage.VICTORY)
 		puzzle_completed.emit()
 	else:
 		_enter_stage(next_st)

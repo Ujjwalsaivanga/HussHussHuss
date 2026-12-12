@@ -65,6 +65,8 @@ func _ready() -> void:
 	puzzle.puzzle_completed.connect(_on_puzzle_completed)
 	puzzle.stage_completed.connect(func(stage_idx: int) -> void: stage_completed.emit(stage_idx))
 	puzzle.caption_emitted.connect(_on_caption_emitted)
+	btn_reset.focus_mode = Control.FOCUS_NONE
+	btn_close.focus_mode = Control.FOCUS_NONE
 	btn_reset.pressed.connect(reset_task)
 	btn_close.pressed.connect(close_task)
 
