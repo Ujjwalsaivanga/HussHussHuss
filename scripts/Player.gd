@@ -8,6 +8,27 @@ const TORCH_4_PATH := "res://assets/items/torch_4.png"
 const TORCH_5_PATH := "res://assets/items/torch_5.png"
 const BROOM_TEX_PATH := "res://assets/attic/broom_0.png"
 
+# ── Emotions ──────────────────────────────────────────────────────────────────
+enum Emotion { NEUTRAL, HAPPY, SAD, FEARED }
+
+# Eye overlay layout on the 31×80 sprite.
+# The eyes sit roughly at y=14 from the sprite top; sprite pivot is bottom-center,
+# so local offset from the Sprite2D node is about (0, +14 - 40) = (0, -26).
+# We fine-tune here: x offsets for left/right eye, y row, and eye width/height.
+const _EYE_OFFSET_Y    := -26.0   # local Y of the eye row on the character
+const _EYE_L_X         := -4.5    # local X of left  eye centre
+const _EYE_R_X         :=  4.5    # local X of right eye centre
+const _EYE_W           :=  3      # pixels wide per eye
+const _EYE_H           :=  4      # pixels tall per eye (rows 22..25 on girl.png)
+const _EYE_OVERLAY_W   := 31      # overlay canvas same width as sprite
+const _EYE_OVERLAY_H   := 80      # overlay canvas same height as sprite
+
+# Blink timing
+const _BLINK_INTERVAL_MIN := 1.8
+const _BLINK_INTERVAL_MAX := 3.2
+const _BLINK_CLOSE_TIME   := 0.09   # seconds to fully close
+const _BLINK_OPEN_TIME    := 0.12   # seconds to fully open
+
 @export var darkness_light_enabled: bool = false
 
 var facing_dir: Vector2 = Vector2.LEFT
@@ -18,6 +39,15 @@ var _idle_time: float = 0.0
 var _flicker_time: float = 0.0
 var _footstep_timer: float = 0.0
 var _base_sprite_y: float = -38.0
+
+# Blink state
+var _blink_timer: float = 0.0        # counts down to next blink
+var _blink_phase: float = -1.0       # -1 = not blinking; 0..1 = blink progress
+var _blink_closing: bool = true      # true = closing, false = opening
+
+# Emotion state
+var _current_emotion: Emotion = Emotion.NEUTRAL
+var _eye_overlay_dirty: bool = true  # redraw on first frame
 
 var _torch_tex_1: Texture2D
 var _torch_tex_4: Texture2D
@@ -30,6 +60,7 @@ var _broom_tex: Texture2D
 @onready var ambient_light: PointLight2D = $AmbientGlow
 @onready var held_torch: Sprite2D = $HeldTorch
 @onready var torch_light: PointLight2D = $TorchLight
+@onready var eye_overlay: Sprite2D = $EyeOverlay
 
 var missing_assets: Array[String] = []
 
@@ -39,11 +70,29 @@ func _ready() -> void:
 	_setup_shadow()
 	_setup_lights()
 	_setup_held_torch()
+	_setup_eye_overlay()
 	set_darkness_light_enabled(darkness_light_enabled)
 	var gs := get_node_or_null("/root/GameState")
 	if gs != null and not gs.held_item_changed.is_connected(_on_held_item_changed):
 		gs.held_item_changed.connect(_on_held_item_changed)
+	if gs != null and not gs.story_step_changed.is_connected(_on_story_step_changed):
+		gs.story_step_changed.connect(_on_story_step_changed)
 	_refresh_held_torch()
+	_reset_blink_timer()
+
+
+# ── Public API ─────────────────────────────────────────────────────────────────
+
+## Set the character's emotional expression.
+## Emotion.NEUTRAL  — default calm eyes
+## Emotion.HAPPY    — curved upward / sparkling eyes
+## Emotion.SAD      — downward-angled droopy eyes
+## Emotion.FEARED   — wide open round eyes with tiny pupils
+func set_emotion(emotion: Emotion) -> void:
+	if _current_emotion == emotion:
+		return
+	_current_emotion = emotion
+	_eye_overlay_dirty = true
 
 
 func set_darkness_light_enabled(enabled: bool) -> void:
@@ -62,6 +111,8 @@ func set_facing(dir: Vector2) -> void:
 	facing_angle = atan2(facing_dir.y, facing_dir.x)
 	if sprite and absf(facing_dir.x) > 0.05:
 		sprite.flip_h = facing_dir.x < 0.0
+	if eye_overlay:
+		eye_overlay.flip_h = sprite.flip_h
 	if cone_light:
 		cone_light.rotation = facing_angle
 	_update_held_torch_transform()
@@ -82,6 +133,8 @@ func _physics_process(delta: float) -> void:
 		facing_angle = atan2(facing_dir.y, facing_dir.x)
 		if absf(input_vec.x) > 0.05:
 			sprite.flip_h = input_vec.x < 0.0
+			if eye_overlay:
+				eye_overlay.flip_h = sprite.flip_h
 	else:
 		velocity = Vector2.ZERO
 		_walk_time = 0.0
@@ -105,14 +158,33 @@ func _physics_process(delta: float) -> void:
 		bob = -1.0 if sin(_idle_time * 2.4) > 0.3 else 0.0
 	sprite.position.y = _base_sprite_y + bob
 
+	# Sync eye overlay position with the body sprite
+	if eye_overlay:
+		eye_overlay.position.y = _base_sprite_y + bob
+
 	if cone_light and cone_light.enabled:
 		cone_light.rotation = lerp_angle(cone_light.rotation, facing_angle, minf(1.0, dt * 16.0))
 
 	_update_held_torch_visual(bob)
+	_update_blink(dt)
 
 
 func _on_held_item_changed(_item_id: String) -> void:
 	_refresh_held_torch()
+
+
+## Automatically shift the character's expression as the story progresses.
+## Step 0-1: gravity flipped world → feared
+## Step 2-3: mid-story, things are eerie → sad / unsettled
+## Step 4+:  gravity restored, light returns → happy
+func _on_story_step_changed(new_step: int) -> void:
+	match new_step:
+		0, 1:
+			set_emotion(Emotion.FEARED)
+		2, 3:
+			set_emotion(Emotion.SAD)
+		_:
+			set_emotion(Emotion.HAPPY)
 
 
 func _get_held_item() -> String:
@@ -172,6 +244,168 @@ func _update_held_torch_visual(bob: float) -> void:
 			torch_light.enabled = false
 
 
+# ── Blink & Emotion internals ──────────────────────────────────────────────────
+
+func _reset_blink_timer() -> void:
+	_blink_timer = randf_range(_BLINK_INTERVAL_MIN, _BLINK_INTERVAL_MAX)
+	_blink_phase = -1.0
+	_blink_closing = true
+
+
+func _update_blink(dt: float) -> void:
+	if _blink_phase < 0.0:
+		_blink_timer -= dt
+		if _blink_timer <= 0.0:
+			_blink_phase = 0.0
+			_blink_closing = true
+			_eye_overlay_dirty = true
+	else:
+		var prev_phase := _blink_phase
+		if _blink_closing:
+			_blink_phase = minf(_blink_phase + dt / _BLINK_CLOSE_TIME, 1.0)
+			if _blink_phase >= 1.0 and prev_phase < 1.0:
+				_blink_closing = false
+			_eye_overlay_dirty = true
+		else:
+			_blink_phase = minf(_blink_phase + dt / _BLINK_OPEN_TIME, 1.0)
+			_eye_overlay_dirty = true
+			if _blink_phase >= 1.0:
+				_blink_phase = -1.0
+				_reset_blink_timer()
+
+	if _eye_overlay_dirty and eye_overlay != null:
+		_eye_overlay_dirty = false
+		var lid := _blink_lid_fraction()
+		eye_overlay.texture = _build_eye_overlay(_current_emotion, lid)
+
+
+## Returns how much of the eye is covered by the eyelid (0.0 = fully open, 1.0 = fully closed).
+func _blink_lid_fraction() -> float:
+	if _blink_phase < 0.0:
+		return 0.0
+	if _blink_closing:
+		return _blink_phase
+	else:
+		return 1.0 - _blink_phase
+
+
+func _setup_eye_overlay() -> void:
+	if eye_overlay == null:
+		return
+	eye_overlay.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	eye_overlay.flip_h = sprite.flip_h
+	eye_overlay.texture = _build_eye_overlay(_current_emotion, 0.0)
+
+
+## Builds a 31×80 pixel RGBA overlay that paints the blue eyes & blink lids on top of girl.png.
+## `eye_overlay.flip_h` already mirrors horizontally, so coordinates stay in unflipped sprite space.
+func _build_eye_overlay(emotion: Emotion, lid: float) -> ImageTexture:
+	var img := Image.create(_EYE_OVERLAY_W, _EYE_OVERLAY_H, false, Image.FORMAT_RGBA8)
+
+	# Exact eye coordinates on girl.png (31×80):
+	# Left eye: x = 9..12 (sclera x=9, blue iris/pupil x=10..12), y = 22..25
+	# Right eye: x = 18..21 (blue iris/pupil x=18..20, sclera x=21), y = 22..25
+	var eye_top := 22
+	var lx := 11
+	var rx := 19
+
+	# Exact peach face skin tone & dark lash colour from girl.png
+	var skin := Color(1.0, 245.0 / 255.0, 233.0 / 255.0, 1.0)
+	var lash := Color(0.16, 0.11, 0.12, 1.0)
+	var lid_px: int = roundi(lid * float(_EYE_H))  # 0..4 rows covered
+
+	match emotion:
+		Emotion.NEUTRAL:
+			_draw_eye_neutral(img, lx, rx, eye_top, lid_px, skin, lash)
+		Emotion.HAPPY:
+			_draw_eye_happy(img, lx, rx, eye_top, lid_px, skin, lash)
+		Emotion.SAD:
+			_draw_eye_sad(img, lx, rx, eye_top, lid_px, skin, lash)
+		Emotion.FEARED:
+			_draw_eye_feared(img, lx, rx, eye_top, lid_px, skin, lash)
+
+	return ImageTexture.create_from_image(img)
+
+
+# ── Eye shape painters (each writes onto img in-place) ────────────────────────
+
+func _draw_lid(img: Image, ex: int, eye_top: int, lid_px: int, skin: Color, lash: Color) -> void:
+	if lid_px <= 0:
+		return
+	for row in range(lid_px):
+		var col := lash if (row == lid_px - 1 and lid_px >= _EYE_H - 1) else skin
+		for dx in range(-2, 3):
+			_safe_set(img, ex + dx, eye_top + row, col)
+
+
+## NEUTRAL — girl.png's natural blue eyes (dark top pupil, bright blue #4d98cf lower iris, white outer sclera)
+func _draw_eye_neutral(img: Image, lx: int, rx: int, eye_top: int, lid_px: int, skin: Color, lash: Color) -> void:
+	var pupil := Color(34.0 / 255.0, 45.0 / 255.0, 63.0 / 255.0, 1.0)
+	var blue  := Color(77.0 / 255.0, 152.0 / 255.0, 207.0 / 255.0, 1.0)
+	var white := Color(254.0 / 255.0, 253.0 / 255.0, 249.0 / 255.0, 1.0)
+	for pair in [[lx, -2], [rx, 2]]:
+		var ex: int = pair[0]
+		var sclera_dx: int = pair[1]
+		for dy in range(4):
+			_safe_set(img, ex + sclera_dx, eye_top + dy, white)
+			for dx in range(-1, 2):
+				_safe_set(img, ex + dx, eye_top + dy, pupil if dy < 2 else blue)
+		_draw_lid(img, ex, eye_top, lid_px, skin, lash)
+
+
+## HAPPY — curved upward happy blue eyes with white sparkle
+func _draw_eye_happy(img: Image, lx: int, rx: int, eye_top: int, lid_px: int, skin: Color, lash: Color) -> void:
+	var blue  := Color(77.0 / 255.0, 152.0 / 255.0, 207.0 / 255.0, 1.0)
+	var shine := Color(1.0, 1.0, 1.0, 1.0)
+	for ex in [lx, rx]:
+		# Clear base eye area with skin, then draw happy arc
+		for dy in range(4):
+			for dx in range(-2, 3):
+				_safe_set(img, ex + dx, eye_top + dy, skin)
+		for dx in range(-1, 2):
+			_safe_set(img, ex + dx, eye_top + 1, blue)
+		_safe_set(img, ex - 1, eye_top + 2, blue)
+		_safe_set(img, ex + 1, eye_top + 2, blue)
+		_safe_set(img, ex - 1, eye_top + 1, shine)
+		_draw_lid(img, ex, eye_top, lid_px, skin, lash)
+
+
+## SAD — droopy blue eyes with watery sheen
+func _draw_eye_sad(img: Image, lx: int, rx: int, eye_top: int, lid_px: int, skin: Color, lash: Color) -> void:
+	var pupil := Color(34.0 / 255.0, 45.0 / 255.0, 63.0 / 255.0, 1.0)
+	var blue  := Color(77.0 / 255.0, 152.0 / 255.0, 207.0 / 255.0, 1.0)
+	var gloss := Color(0.75, 0.88, 1.0, 1.0)
+	for ex in [lx, rx]:
+		for dy in range(4):
+			for dx in range(-1, 2):
+				_safe_set(img, ex + dx, eye_top + dy, pupil if dy < 2 else blue)
+		_safe_set(img, ex - 1, eye_top, skin)
+		_safe_set(img, ex + 1, eye_top + 3, gloss)
+		_draw_lid(img, ex, eye_top, lid_px, skin, lash)
+
+
+## FEARED — wide-open blue eyes with white sclera and small dark pupils
+func _draw_eye_feared(img: Image, lx: int, rx: int, eye_top: int, lid_px: int, skin: Color, lash: Color) -> void:
+	var sclera := Color(1.0, 0.99, 0.97, 1.0)
+	var blue   := Color(77.0 / 255.0, 152.0 / 255.0, 207.0 / 255.0, 1.0)
+	var pupil  := Color(26.0 / 255.0, 32.0 / 255.0, 48.0 / 255.0, 1.0)
+	for ex in [lx, rx]:
+		for dy in range(4):
+			for dx in range(-2, 3):
+				_safe_set(img, ex + dx, eye_top + dy, sclera)
+		for dy in range(1, 3):
+			for dx in range(-1, 2):
+				_safe_set(img, ex + dx, eye_top + dy, blue)
+		_safe_set(img, ex, eye_top + 1, pupil)
+		_safe_set(img, ex - 1, eye_top + 1, sclera)
+		_draw_lid(img, ex, eye_top, lid_px, skin, lash)
+
+
+func _safe_set(img: Image, x: int, y: int, col: Color) -> void:
+	if x >= 0 and x < img.get_width() and y >= 0 and y < img.get_height():
+		img.set_pixel(x, y, col)
+
+
 func _read_move_input() -> Vector2:
 	var v := Vector2.ZERO
 	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
@@ -197,6 +431,7 @@ func _setup_girl_sprite() -> void:
 		_base_sprite_y = -27.0
 		sprite.position = Vector2(0.0, _base_sprite_y)
 	sprite.flip_h = facing_dir.x < 0.0
+	_eye_overlay_dirty = true
 
 
 func _setup_shadow() -> void:

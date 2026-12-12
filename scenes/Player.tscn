@@ -16,6 +16,10 @@ z_index = -1
 [node name="Sprite2D" type="Sprite2D" parent="."]
 position = Vector2(0, -38)
 
+[node name="EyeOverlay" type="Sprite2D" parent="."]
+z_index = 1
+position = Vector2(0, -38)
+
 [node name="HeldTorch" type="Sprite2D" parent="."]
 visible = false
 position = Vector2(12, -28)
