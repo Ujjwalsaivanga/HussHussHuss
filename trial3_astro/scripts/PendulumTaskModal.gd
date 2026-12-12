@@ -104,7 +104,7 @@ func reset_task() -> void:
 	if puzzle.stage != PendulumSubPuzzle.Stage.VICTORY:
 		puzzle._enter_stage(puzzle.stage)
 	else:
-		puzzle._enter_stage(PendulumSubPuzzle.Stage.POUR)
+		puzzle._enter_stage(PendulumSubPuzzle.Stage.INTRO)
 
 
 func is_solved() -> bool:
