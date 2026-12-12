@@ -87,6 +87,11 @@ func _play_sfx(category: String, clip: String) -> void:
 func _ensure_music_started() -> void:
 	var am := get_node_or_null("/root/AudioManager")
 	if am != null and am.get("_current_music_state") == "stop":
+		var gs := _get_game_state()
+		if gs != null and bool(gs.chit_collected) and not bool(gs.lamp_puzzle_solved):
+			if am.has_method("PlayMusic"):
+				am.PlayMusic("unsettling")
+			return
 		var sa := get_node_or_null("/root/StoryAudio")
 		if sa != null and sa.has_method("on_game_start"):
 			sa.on_game_start()
@@ -268,7 +273,11 @@ func restore_gravity() -> void:
 		return
 
 	_is_restoring = true
-	_play_sfx("story", "room_rumble")
+	var sa := get_node_or_null("/root/StoryAudio")
+	if sa != null and sa.has_method("on_gravity_restored"):
+		sa.on_gravity_restored()
+	else:
+		_play_sfx("story", "gravity_restore")
 	if _gravity_tween != null and _gravity_tween.is_valid():
 		_gravity_tween.kill()
 
@@ -312,7 +321,6 @@ func restore_gravity() -> void:
 			cat.set_process(true)
 		_is_restoring = false
 		_shake_timer = _shake_duration
-		_play_sfx("story", "rumble")
 		_update_y_sort()
 	)
 

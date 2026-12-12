@@ -59,7 +59,7 @@ func play_tick() -> void:
 
 
 func play_step() -> void:
-	_tone(140.0, 95.0, 0.045, 0.55, 0.11)
+	_tone(105.0, 68.0, 0.055, 0.45, 0.09)
 
 
 func play_jump() -> void:

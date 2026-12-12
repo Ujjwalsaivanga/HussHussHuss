@@ -39,6 +39,11 @@ func on_chit_revealed() -> void:
 	AudioManager.PlayMusic("unsettling")
 
 
+func on_gravity_restored() -> void:
+	AudioManager.PlaySFX("story", "gravity_restore")
+	AudioManager.PlayMusic("calm")
+
+
 func on_paper_rustle() -> void:
 	pass  # no dedicated asset; silent per audio-checklist.md
 

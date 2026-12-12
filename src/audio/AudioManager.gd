@@ -5,10 +5,11 @@ extends Node
 
 const POOL_SIZE: int = 10
 
-const MUSIC_VOLUME_DB: float = -8.0
+const MUSIC_VOLUME_DB: float = -4.5
 const CROSSFADE_HALF_SEC: float = 0.4
 const CROSSFADE_DIP_DB: float = 12.0
 const DEFAULT_SFX_DB: float = -3.0
+const DEFAULT_FOOTSTEPS_DB: float = -6.5
 const DEFAULT_VOICE_DB: float = 0.0
 const TASK_PANEL_DUCK_DB: float = -4.0
 
@@ -81,6 +82,7 @@ func _ensure_bus(bus_name: String, send_to: String) -> void:
 func _apply_default_bus_volumes() -> void:
 	_set_bus_db("Music", _music_base_db)
 	_set_bus_db("SFX", DEFAULT_SFX_DB)
+	_set_bus_db("SFX/Footsteps", DEFAULT_FOOTSTEPS_DB)
 	_set_bus_db("Voice", DEFAULT_VOICE_DB)
 
 
@@ -256,6 +258,13 @@ func PlaySFX(category: String, clip: String) -> void:
 
 	player.bus = CATEGORY_TO_BUS[key]
 	player.stream = stream
+	player.pitch_scale = randf_range(0.92, 1.03) if key == "footsteps" else 1.0
+	if clip == "fire_crackle":
+		player.volume_db = -5.0
+	elif clip == "fire_lit":
+		player.volume_db = -2.0
+	else:
+		player.volume_db = 0.0
 	# TEMP TEST LOG — remove in CP6
 	print("[AudioManager] PlaySFX(%s,%s) → %s" % [category, clip, path])
 	player.play()
@@ -278,6 +287,8 @@ func PlayVoice(clip: String) -> void:
 
 	player.bus = "Voice"
 	player.stream = stream
+	player.pitch_scale = 1.0
+	player.volume_db = 0.0
 	player.play()
 
 

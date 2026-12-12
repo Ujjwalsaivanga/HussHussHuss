@@ -11,7 +11,7 @@
 | `assets/audio/music/chase.ogg` | _User-supplied_ | _TBD_ | High-tension chase theme |
 | `assets/audio/sfx/ui/{interact,success,fail,tick}.wav` | Project-generated (Python synthesis) | CC0 / Original | UI & chase timer SFX |
 | `assets/audio/sfx/world/{miniature_tilt,fire_lit,fire_crackle,glass_shatter,door_open,knock,light_flicker}.wav` | Project-generated (Python synthesis) | CC0 / Original | World & environmental SFX |
-| `assets/audio/sfx/story/{room_rumble,chit_shimmer,evil_laugh,clang,rumble}.wav` | Project-generated (Python synthesis) | CC0 / Original | Story & horror beat SFX |
+| `assets/audio/sfx/story/{room_rumble,chit_shimmer,evil_laugh,clang,rumble,gravity_restore}.wav` | Project-generated (Python synthesis) | CC0 / Original | Story, transition & horror beat SFX |
 | `assets/audio/sfx/footsteps/{player_run,counterpart_walk}.wav` | Project-generated (Python synthesis) | CC0 / Original | Footstep SFX |
 | `assets/audio/voice/{darling_hide,know_youre_in_there,ending_whisper}.wav` | _TBD (User voice/dialogue)_ | _TBD_ | Character voice lines |
 
