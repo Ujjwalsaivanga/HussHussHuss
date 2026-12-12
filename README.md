@@ -2,6 +2,8 @@
 
 Game project repository.
 
+Engine: Godot 4.8.stable (audio subsystem verified 4.x-compatible)
+
 ## Structure
 
 - `.agents/` — Antigravity agent instructions, `skills/game-audio/SKILL.md` (+ `references/`), and `workflows/`

@@ -1,11 +1,13 @@
 extends Node
 
 ## AudioManager (Godot 4.x Autoload Singleton)
-## CP1-R: Bus setup, 10-player pool, strict priority voice stealing, stream caching, and dB volume control.
+## CP2: Music state machine (0.8s crossfade, hard cut to chase), buses, 10-player pool, strict priority stealing.
 
 const POOL_SIZE: int = 10
 
-const DEFAULT_MUSIC_DB: float = -8.0
+const MUSIC_VOLUME_DB: float = -8.0
+const CROSSFADE_HALF_SEC: float = 0.4
+const CROSSFADE_DIP_DB: float = 12.0
 const DEFAULT_SFX_DB: float = -3.0
 const DEFAULT_VOICE_DB: float = 0.0
 const TASK_PANEL_DUCK_DB: float = -4.0
@@ -36,12 +38,13 @@ var Pool: Array[Dictionary] = []
 # Dedicated music player pre-allocated in _ready() (not from Pool)
 var _music_player: AudioStreamPlayer = null
 var _current_music_state: String = "stop"
+var _music_tween: Tween = null
 
 # Stream cache keyed by resource path
 var _stream_cache: Dictionary = {}
 
 # Track base Music bus volume and task panel ducking state
-var _music_base_db: float = DEFAULT_MUSIC_DB
+var _music_base_db: float = MUSIC_VOLUME_DB
 var _task_panel_open: bool = false
 
 
@@ -66,7 +69,7 @@ func _ensure_buses() -> void:
 func _ensure_bus(bus_name: String, send_to: String) -> void:
 	var idx: int = AudioServer.get_bus_index(bus_name)
 	if idx == -1:
-		push_error("audio: missing bus '%s', creating at runtime" % bus_name)
+		push_warning("audio: missing bus '%s', creating at runtime" % bus_name)
 		AudioServer.add_bus()
 		idx = AudioServer.bus_count - 1
 		AudioServer.set_bus_name(idx, bus_name)
@@ -122,7 +125,15 @@ func _init_music_player() -> void:
 	_music_player = AudioStreamPlayer.new()
 	_music_player.name = "MusicPlayer"
 	_music_player.bus = "Music"
+	_music_player.volume_db = MUSIC_VOLUME_DB
 	add_child(_music_player)
+
+
+func _kill_music_tween() -> void:
+	if _music_tween != null and _music_tween.is_valid():
+		_music_tween.kill()
+		print("[AudioManager] killed active music tween")
+	_music_tween = null
 
 
 func _on_player_finished(entry: Dictionary) -> void:
@@ -184,15 +195,42 @@ func PlayMusic(state: String) -> void:
 		push_warning("audio: unknown music state '%s'" % state)
 		return
 
+	if state == _current_music_state:
+		print("[AudioManager] PlayMusic(%s) — already playing, no-op" % state)
+		return
+
 	var path: String = "res://assets/audio/music/%s.ogg" % state
 	var stream: AudioStream = _load_stream(path)
 	if stream == null:
 		return
 
+	var prev_state: String = _current_music_state
+	_kill_music_tween()
 	_current_music_state = state
 	_music_player.bus = "Music"
-	_music_player.stream = stream
-	_music_player.play()
+
+	# From silence or hard cut to chase: immediate playback at MUSIC_VOLUME_DB, no crossfade
+	if prev_state == "stop" or state == "chase":
+		_music_player.stop()
+		_music_player.stream = stream
+		_music_player.volume_db = MUSIC_VOLUME_DB
+		_music_player.play()
+		if state == "chase":
+			print("[AudioManager] PlayMusic(chase) — hard cut, volume_db=%.2f" % _music_player.volume_db)
+		else:
+			print("[AudioManager] PlayMusic(%s) — started from stop, volume_db=%.2f" % [state, _music_player.volume_db])
+		return
+
+	# Crossfade (0.8s total: 0.4s dip down, swap stream, 0.4s back up)
+	print("[AudioManager] PlayMusic(%s -> %s) — starting 0.8s crossfade" % [prev_state, state])
+	_music_tween = create_tween()
+	_music_tween.tween_property(_music_player, "volume_db", MUSIC_VOLUME_DB - CROSSFADE_DIP_DB, CROSSFADE_HALF_SEC)
+	_music_tween.tween_callback(func() -> void:
+		print("[AudioManager] crossfade midpoint — swapped to <%s>" % stream.resource_path.get_file())
+		_music_player.stream = stream
+		_music_player.play()
+	)
+	_music_tween.tween_property(_music_player, "volume_db", MUSIC_VOLUME_DB, CROSSFADE_HALF_SEC)
 
 
 func PlaySFX(category: String, clip: String) -> void:
@@ -248,6 +286,7 @@ func SetTaskPanelOpen(open: bool) -> void:
 
 
 func StopAllMusic() -> void:
+	_kill_music_tween()
 	_current_music_state = "stop"
 	if _music_player != null:
 		_music_player.stop()
