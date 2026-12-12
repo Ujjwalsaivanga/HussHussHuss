@@ -298,40 +298,60 @@ func _render_dining_cloth() -> void:
 	_clear_body()
 	if not cloth_lifted:
 		subtitle_lbl.text = "Something papery crinkles underneath the checkered dining cloth."
-		var cloth_btn := _btn("Lift Dining Cloth", func():
+		var lift_action := func():
 			cloth_lifted = true
 			SoundManager.play_sfx("paper")
 			_render_dining_cloth()
+
+		var cloth_tex := TextureRect.new()
+		cloth_tex.texture = PixelArt.get_tex("ui_dining_cloth")
+		cloth_tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		cloth_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		cloth_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		cloth_tex.position = Vector2(97, 8)
+		cloth_tex.size = Vector2(200, 120)
+		cloth_tex.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		cloth_tex.gui_input.connect(func(ev: InputEvent):
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				lift_action.call()
 		)
-		cloth_btn.position = Vector2(95, 42)
-		cloth_btn.size = Vector2(204, 88)
-		var csb := StyleBoxFlat.new()
-		csb.bg_color = Color("b5524c")
-		csb.border_color = Color("f5ebd8")
-		csb.set_border_width_all(3)
-		cloth_btn.add_theme_stylebox_override("normal", csb)
+		body_holder.add_child(cloth_tex)
+
+		var cloth_btn := _btn("Lift Dining Cloth", lift_action)
+		cloth_btn.position = Vector2(105, 136)
+		cloth_btn.size = Vector2(184, 30)
 		body_holder.add_child(cloth_btn)
 	else:
 		subtitle_lbl.text = "A folded note was hidden beneath the cloth!"
-		var note := PanelContainer.new()
-		note.position = Vector2(105, 22)
-		note.size = Vector2(184, 86)
-		var nsb := StyleBoxFlat.new()
-		nsb.bg_color = Color("f5ebd8")
-		nsb.border_color = Color("7a5a3a")
-		nsb.set_border_width_all(2)
-		note.add_theme_stylebox_override("panel", nsb)
-		body_holder.add_child(note)
+		var lifted_tex := TextureRect.new()
+		lifted_tex.texture = PixelArt.get_tex("ui_dining_cloth_lifted")
+		lifted_tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		lifted_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		lifted_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		lifted_tex.position = Vector2(24, 16)
+		lifted_tex.size = Vector2(150, 98)
+		body_holder.add_child(lifted_tex)
 
-		var lbl := _lbl("CODE:\n" + GameState.SUITCASE_CODE, 16, Color("382124"))
+		var note_tex := TextureRect.new()
+		note_tex.texture = PixelArt.get_tex("ui_code_paper")
+		note_tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		note_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		note_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		note_tex.position = Vector2(198, 12)
+		note_tex.size = Vector2(160, 106)
+		body_holder.add_child(note_tex)
+
+		var lbl := _lbl("CODE:\n" + GameState.SUITCASE_CODE, 15, Color("382124"))
+		lbl.position = Vector2(198, 36)
+		lbl.size = Vector2(160, 58)
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		note.add_child(lbl)
+		body_holder.add_child(lbl)
 
 		var take := _btn("Take Folded Code Paper", func():
 			SoundManager.play_sfx("success")
 			close_task(true)
 		)
-		take.position = Vector2(105, 126)
+		take.position = Vector2(105, 134)
 		take.size = Vector2(184, 30)
 		body_holder.add_child(take)
 
@@ -351,10 +371,19 @@ func _render_suitcase() -> void:
 		subtitle_lbl.text = "Enter the 4-digit combination." + note_hint
 
 		var disp := _lbl(entered_code.rpad(4, "_"), 18, Color("7bed9f"))
-		disp.position = Vector2(20, 12)
-		disp.size = Vector2(140, 34)
+		disp.position = Vector2(20, 4)
+		disp.size = Vector2(140, 30)
 		disp.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		body_holder.add_child(disp)
+
+		var lock_tex := TextureRect.new()
+		lock_tex.texture = PixelArt.get_tex("ui_suitcase_lock")
+		lock_tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		lock_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		lock_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		lock_tex.position = Vector2(28, 38)
+		lock_tex.size = Vector2(124, 106)
+		body_holder.add_child(lock_tex)
 
 		var grid := GridContainer.new()
 		grid.columns = 3
@@ -369,12 +398,30 @@ func _render_suitcase() -> void:
 			grid.add_child(b)
 	else:
 		subtitle_lbl.text = "The suitcase clicked open! Inside rests a woven crimson tassel."
+		var open_tex := TextureRect.new()
+		open_tex.texture = PixelArt.get_tex("ui_suitcase_open")
+		open_tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		open_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		open_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		open_tex.position = Vector2(28, 10)
+		open_tex.size = Vector2(168, 114)
+		body_holder.add_child(open_tex)
+
+		var tassel_tex := TextureRect.new()
+		tassel_tex.texture = PixelArt.get_tex("ui_missing_tassel")
+		tassel_tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		tassel_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tassel_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tassel_tex.position = Vector2(226, 12)
+		tassel_tex.size = Vector2(110, 110)
+		body_holder.add_child(tassel_tex)
+
 		var take := _btn("Collect Missing Tassel", func():
 			SoundManager.play_sfx("success")
 			close_task(true)
 		)
-		take.position = Vector2(105, 64)
-		take.size = Vector2(184, 36)
+		take.position = Vector2(105, 132)
+		take.size = Vector2(184, 34)
 		body_holder.add_child(take)
 
 func _press_keypad(key_str: String) -> void:

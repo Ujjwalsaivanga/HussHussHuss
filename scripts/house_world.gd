@@ -659,6 +659,7 @@ func _on_task_finished(task_id: String, completed: bool) -> void:
 			GameState.say([{"speaker": "Nora", "text": "Found Mother's woven dreamcatcher! One tassel is missing—maybe the kitchen holds the next clue."}])
 		"dining_cloth":
 			GameState.dining_cloth_done = true
+			dining_cloth.setup_visual("dining_cloth_lifted", true)
 			GameState.add_item("code_paper")
 			GameState.advance_to(GameState.Stage.TASK_SUITCASE)
 			GameState.say([{"speaker": "Nora", "text": "A folded paper with the code " + GameState.SUITCASE_CODE + "! That must unlock the living room suitcase."}])

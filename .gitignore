@@ -50,3 +50,7 @@ sysinfo.txt
 *.unitypackage
 *.app
 crashlytics-build.properties
+
+# Python
+__pycache__/
+*.pyc

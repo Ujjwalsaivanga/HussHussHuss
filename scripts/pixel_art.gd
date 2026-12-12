@@ -191,6 +191,31 @@ static func _build_image(id: String) -> Image:
 			_rect(img, 21, 4, 3, 18, Color("6e3725"))
 			_rect(img, 12, 10, 6, 4, Color("7bed9f") if opened else Color("e6bd5c"))
 			return img
+		"ui_suitcase_locked", "ui_suitcase_open":
+			var opened := id == "ui_suitcase_open"
+			var img := _new_img(160, 120)
+			_box(img, 58, 10, 44, 14, Color("6e3725"), out)
+			_box(img, 16, 24, 128, 84, Color("9e543b"), out)
+			_rect(img, 36, 26, 12, 80, Color("6e3725"))
+			_rect(img, 112, 26, 12, 80, Color("6e3725"))
+			if opened:
+				_box(img, 24, 32, 112, 46, Color("f0e2c8"), out)
+				_box(img, 64, 48, 32, 18, Color("e66e65"), out)
+			else:
+				_box(img, 68, 56, 24, 18, Color("e6bd5c"), out)
+			return img
+		"ui_suitcase_lock":
+			var img := _new_img(140, 120)
+			_box(img, 10, 10, 120, 100, Color("7d462e"), out)
+			_box(img, 24, 22, 92, 76, Color("d4a450"), out)
+			_box(img, 42, 44, 56, 26, Color("4a2e22"), out)
+			return img
+		"ui_missing_tassel":
+			var img := _new_img(120, 120)
+			_box(img, 50, 10, 20, 18, Color("c98b59"), out)
+			_box(img, 46, 28, 28, 16, Color("f0c663"), out)
+			_box(img, 38, 44, 44, 64, Color("c9433d"), out)
+			return img
 		"sink_leaking", "sink_fixed":
 			var leak := id == "sink_leaking"
 			var img := _new_img(44, 40)
@@ -209,12 +234,40 @@ static func _build_image(id: String) -> Image:
 			_box(img, 6, 10, 22, 22, Color("a66c49"), out)
 			_box(img, 32, 10, 22, 22, Color("a66c49"), out)
 			return img
-		"dining_cloth":
+		"dining_cloth", "dining_cloth_lifted":
+			var lifted := id == "dining_cloth_lifted"
 			var img := _new_img(34, 16)
-			_box(img, 0, 0, 34, 14, Color("d96b66"), out)
-			_rect(img, 4, 0, 4, 14, Color("f5ebd8"))
-			_rect(img, 16, 0, 4, 14, Color("f5ebd8"))
-			_rect(img, 28, 0, 4, 14, Color("f5ebd8"))
+			if lifted:
+				_box(img, 0, 0, 18, 12, Color("d96b66"), out)
+				_rect(img, 3, 0, 3, 12, Color("f5ebd8"))
+				_rect(img, 10, 0, 3, 12, Color("f5ebd8"))
+				_box(img, 19, 6, 12, 8, Color("f5ebd8"), out)
+			else:
+				_box(img, 0, 0, 34, 14, Color("d96b66"), out)
+				_rect(img, 4, 0, 4, 14, Color("f5ebd8"))
+				_rect(img, 16, 0, 4, 14, Color("f5ebd8"))
+				_rect(img, 28, 0, 4, 14, Color("f5ebd8"))
+			return img
+		"ui_dining_cloth", "ui_dining_cloth_lifted":
+			var lifted := id == "ui_dining_cloth_lifted"
+			var img := _new_img(160, 104)
+			var w := 88 if lifted else 148
+			_box(img, 6, 10, w, 84, Color("c4544e"), out)
+			for stripe_x in range(14, 6 + w - 8, 22):
+				_rect(img, stripe_x, 12, 10, 80, Color("f5ebd8"))
+			for stripe_y in range(18, 86, 22):
+				_rect(img, 8, stripe_y, w - 4, 8, Color(0.96, 0.92, 0.85, 0.55))
+			if lifted:
+				_box(img, 96, 34, 54, 52, Color("f5ebd8"), out)
+				_rect(img, 104, 46, 38, 4, Color("9c8672"))
+				_rect(img, 104, 68, 30, 4, Color("9c8672"))
+			return img
+		"ui_code_paper":
+			var img := _new_img(140, 110)
+			_box(img, 10, 8, 120, 94, Color("f5ebd8"), out)
+			_rect(img, 14, 12, 112, 86, Color("efe0c4"))
+			_rect(img, 14, 54, 112, 2, Color("c9b18f"))
+			_rect(img, 69, 12, 2, 86, Color("c9b18f"))
 			return img
 		"fridge":
 			var img := _new_img(38, 76)
