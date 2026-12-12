@@ -4,7 +4,7 @@ Game project repository.
 
 ## Structure
 
-- `.agents/` — Antigravity agent instructions, `skills/` (e.g. `game-audio.md`), and `workflows/`
+- `.agents/` — Antigravity agent instructions, `skills/game-audio/SKILL.md` (+ `references/`), and `workflows/`
 - `assets/` — Game assets (`audio/music/`, `audio/sfx/{ui,world,story,footsteps}/`, `audio/voice/`, `sprites/`)
 - `src/` — Game source code, scripts, and scenes
 - `skills/` — Project skills
