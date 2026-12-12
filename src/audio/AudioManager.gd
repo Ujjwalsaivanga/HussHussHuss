@@ -12,6 +12,17 @@ const DEFAULT_SFX_DB: float = -3.0
 const DEFAULT_FOOTSTEPS_DB: float = -1.0
 const DEFAULT_VOICE_DB: float = 0.0
 const TASK_PANEL_DUCK_DB: float = -4.0
+const MUTED_DB: float = -80.0
+const TENSION_MUSIC_PATH: String = "res://assets/audio/tension_music.ogg"
+const TENSION_TASK_SFX: Array[String] = [
+	"sink_drip",
+	"water_gush",
+	"valve_turn",
+	"valve_lock",
+	"cloth_rustle",
+	"paper_rustle",
+]
+const TENSION_TASK_SFX_DB: float = -14.0
 
 const PRIORITY_UI: int = 10
 const PRIORITY_VOICE: int = 10
@@ -35,11 +46,14 @@ const CATEGORY_PRIORITY: Dictionary = {
 
 # Pre-allocated SFX/Voice pool: Array of {player, in_use, priority, started_at}
 var Pool: Array[Dictionary] = []
+var _loop_players: Dictionary = {}
 
 # Dedicated music player pre-allocated in _ready() (not from Pool)
 var _music_player: AudioStreamPlayer = null
 var _current_music_state: String = "stop"
 var _music_tween: Tween = null
+var _warning_audio_fade: Tween = null
+var _warning_audio_transition: Tween = null
 
 # Stream cache keyed by resource path
 var _stream_cache: Dictionary = {}
@@ -48,6 +62,8 @@ var _stream_cache: Dictionary = {}
 var _music_base_db: float = MUSIC_VOLUME_DB
 var _task_panel_open: bool = false
 var _pre_puzzle_music_state: String = "stop"
+var _warning_cutscene_active: bool = false
+var _tension_mode: bool = false
 
 
 func _ready() -> void:
@@ -194,7 +210,9 @@ func PlayMusic(state: String) -> void:
 		StopAllMusic()
 		return
 
-	if state not in ["calm", "unsettling", "chase", "puzzle"]:
+	if _tension_mode and state != "tension":
+		return
+	if state not in ["calm", "unsettling", "chase", "puzzle", "tension"]:
 		push_warning("audio: unknown music state '%s'" % state)
 		return
 
@@ -202,8 +220,8 @@ func PlayMusic(state: String) -> void:
 		print("[AudioManager] PlayMusic(%s) — already playing, no-op" % state)
 		return
 
-	var path: String = "res://assets/audio/music/%s.ogg" % state
-	if not _stream_cache.has(path) and not ResourceLoader.exists(path):
+	var path: String = TENSION_MUSIC_PATH if state == "tension" else "res://assets/audio/music/%s.ogg" % state
+	if state != "tension" and not _stream_cache.has(path) and not ResourceLoader.exists(path):
 		var wav_path: String = "res://assets/audio/music/%s.wav" % state
 		if _stream_cache.has(wav_path) or ResourceLoader.exists(wav_path):
 			path = wav_path
@@ -217,6 +235,22 @@ func PlayMusic(state: String) -> void:
 			wav_stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 			wav_stream.loop_begin = 0
 			wav_stream.loop_end = int(round(wav_stream.get_length() * float(wav_stream.mix_rate)))
+
+	if state == "tension":
+		var ogg_stream := stream as AudioStreamOggVorbis
+		if ogg_stream != null:
+			ogg_stream.loop = true
+		_kill_music_tween()
+		_current_music_state = state
+		_music_player.stop()
+		_music_player.bus = "Music"
+		_music_player.stream = stream
+		_music_player.volume_db = -34.0
+		_music_player.play()
+		_music_tween = create_tween()
+		_music_tween.tween_property(_music_player, "volume_db", -20.0, 0.3)
+		_music_tween.tween_property(_music_player, "volume_db", MUSIC_VOLUME_DB, 0.3)
+		return
 
 	var prev_state: String = _current_music_state
 	_kill_music_tween()
@@ -252,11 +286,16 @@ func PlaySFX(category: String, clip: String) -> void:
 	if not CATEGORY_TO_BUS.has(key):
 		push_warning("audio: unknown SFX category '%s'" % category)
 		return
+	var task_sfx_allowed := _tension_mode and key == "world" and clip in TENSION_TASK_SFX
+	if _warning_cutscene_active or (_tension_mode and key not in ["ui", "footsteps"] and not task_sfx_allowed):
+		return
 
 	var path: String = "res://assets/audio/sfx/%s/%s.wav" % [key, clip]
 	var stream: AudioStream = _load_stream(path)
 	if stream == null:
 		return
+	if task_sfx_allowed:
+		_set_bus_db("SFX/World", TENSION_TASK_SFX_DB)
 
 	var new_priority: int = CATEGORY_PRIORITY[key]
 	var entry: Dictionary = _steal_or_play(new_priority, clip)
@@ -282,7 +321,68 @@ func PlaySFX(category: String, clip: String) -> void:
 	player.play()
 
 
+func PlayLoopSFX(category: String, clip: String, volume_db: float = 0.0) -> bool:
+	var key := category.to_lower()
+	if not CATEGORY_TO_BUS.has(key):
+		push_warning("audio: unknown SFX category '%s'" % category)
+		return false
+	var task_sfx_allowed := _tension_mode and key == "world" and clip in TENSION_TASK_SFX
+	if _warning_cutscene_active or (_tension_mode and key not in ["ui", "footsteps"] and not task_sfx_allowed):
+		return false
+
+	var slot := "%s/%s" % [key, clip]
+	if _loop_players.has(slot):
+		var existing := _loop_players[slot] as AudioStreamPlayer
+		if is_instance_valid(existing):
+			existing.volume_db = volume_db
+			if not existing.playing:
+				existing.play()
+			return true
+		_loop_players.erase(slot)
+
+	var path := "res://assets/audio/sfx/%s/%s.wav" % [key, clip]
+	var stream := _load_stream(path)
+	if stream == null:
+		return false
+	if stream is AudioStreamWAV:
+		var wav_stream := stream as AudioStreamWAV
+		wav_stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		wav_stream.loop_begin = 0
+		wav_stream.loop_end = int(round(wav_stream.get_length() * float(wav_stream.mix_rate)))
+	elif stream is AudioStreamOggVorbis:
+		(stream as AudioStreamOggVorbis).loop = true
+	if task_sfx_allowed:
+		_set_bus_db("SFX/World", TENSION_TASK_SFX_DB)
+
+	var player := AudioStreamPlayer.new()
+	player.name = "Loop_%s_%s" % [key, clip]
+	player.bus = CATEGORY_TO_BUS[key]
+	player.stream = stream
+	player.volume_db = volume_db
+	add_child(player)
+	_loop_players[slot] = player
+	player.play()
+	return true
+
+
+func SetLoopSFXVolume(category: String, clip: String, volume_db: float) -> void:
+	var player := _loop_players.get("%s/%s" % [category.to_lower(), clip]) as AudioStreamPlayer
+	if is_instance_valid(player):
+		player.volume_db = volume_db
+
+
+func StopLoopSFX(category: String, clip: String) -> void:
+	var slot := "%s/%s" % [category.to_lower(), clip]
+	var player := _loop_players.get(slot) as AudioStreamPlayer
+	if is_instance_valid(player):
+		player.stop()
+		player.queue_free()
+	_loop_players.erase(slot)
+
+
 func PlayVoice(clip: String) -> void:
+	if _warning_cutscene_active or _tension_mode:
+		return
 	var path: String = "res://assets/audio/voice/%s.wav" % clip
 	var stream: AudioStream = _load_stream(path)
 	if stream == null:
@@ -311,6 +411,8 @@ func SetTaskPanelOpen(open: bool) -> void:
 
 
 func StopAllMusic() -> void:
+	if _tension_mode:
+		return
 	_kill_music_tween()
 	_current_music_state = "stop"
 	_pre_puzzle_music_state = "stop"
@@ -342,3 +444,61 @@ func StopAllSFX() -> void:
 		var player: AudioStreamPlayer = entry["player"]
 		player.stop()
 		entry["in_use"] = false
+	for player in _loop_players.values():
+		if is_instance_valid(player):
+			player.stop()
+			player.queue_free()
+	_loop_players.clear()
+
+
+func begin_warning_cutscene() -> void:
+	_warning_cutscene_active = true
+	_tension_mode = true
+	if _warning_audio_fade != null and _warning_audio_fade.is_valid():
+		_warning_audio_fade.kill()
+	if _warning_audio_transition != null and _warning_audio_transition.is_valid():
+		_warning_audio_transition.kill()
+	_kill_music_tween()
+
+	_warning_audio_fade = create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_warning_audio_fade.tween_property(_music_player, "volume_db", MUTED_DB, 0.4)
+	_warning_audio_fade.tween_method(func(db: float) -> void: _set_bus_db("SFX", db), DEFAULT_SFX_DB, MUTED_DB, 0.4)
+	_warning_audio_fade.tween_method(func(db: float) -> void: _set_bus_db("Voice", db), DEFAULT_VOICE_DB, MUTED_DB, 0.4)
+
+	_warning_audio_transition = create_tween()
+	_warning_audio_transition.tween_interval(0.4)
+	_warning_audio_transition.tween_callback(func() -> void:
+		StopAllSFX()
+		_music_player.stop()
+		_current_music_state = "stop"
+		PlayMusic("tension")
+	)
+
+
+func end_warning_cutscene() -> void:
+	_warning_cutscene_active = false
+	_tension_mode = true
+	_set_bus_db("SFX", DEFAULT_SFX_DB)
+	_set_bus_db("SFX/UI", -8.0)
+	_set_bus_db("SFX/Footsteps", -8.0)
+	_set_bus_db("SFX/World", MUTED_DB)
+	_set_bus_db("SFX/Story", MUTED_DB)
+	_set_bus_db("Voice", MUTED_DB)
+	if _music_player != null and _current_music_state == "tension":
+		_kill_music_tween()
+		_music_tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_music_tween.tween_property(_music_player, "volume_db", MUSIC_VOLUME_DB - 6.0, 0.5)
+
+
+func stop_tension() -> void:
+	_warning_cutscene_active = false
+	_tension_mode = false
+	if _warning_audio_fade != null and _warning_audio_fade.is_valid():
+		_warning_audio_fade.kill()
+	if _warning_audio_transition != null and _warning_audio_transition.is_valid():
+		_warning_audio_transition.kill()
+	_warning_audio_transition = null
+	StopAllMusic()
+	_apply_default_bus_volumes()
+	for bus_name in ["SFX/UI", "SFX/World", "SFX/Story"]:
+		_set_bus_db(bus_name, 0.0)

@@ -59,6 +59,7 @@ var _inv_tex_4: Texture2D
 var _inv_tex_5: Texture2D
 var _inv_tex_broom: Texture2D
 var _inv_tex_chit: Texture2D
+var _inv_tex_paper: Texture2D
 var _missing_assets: Array[String] = []
 var _gravity_tween: Tween
 var _shake_timer: float = 0.0
@@ -67,6 +68,7 @@ var _shake_amp: float = 4.0
 var _is_restoring: bool = false
 var _modal_open: bool = false
 var _flicker_sfx_timer: float = 180.0
+var _warning_cutscene_active: bool = false
 
 @onready var room_world: Node2D = $RoomWorld
 @onready var player: Player = $Player
@@ -137,6 +139,43 @@ func set_modal_open(open: bool) -> void:
 		player.movement_locked = open
 
 
+func _on_warning_diary_closed() -> void:
+	_start_warning_cutscene(false)
+
+
+func _start_warning_cutscene(debug: bool) -> void:
+	if _warning_cutscene_active:
+		return
+	var gs := _get_game_state()
+	if gs == null or bool(gs.cutscene_warning_played):
+		return
+	if not debug and not bool(gs.warning_read):
+		return
+	if debug:
+		gs.warning_read = true
+
+	_close_open_panels_for_cutscene()
+	var cutscene := WarningCutscene.new()
+	add_child(cutscene)
+	cutscene.finished.connect(func() -> void: _warning_cutscene_active = false)
+	if cutscene.start(self):
+		_warning_cutscene_active = true
+	else:
+		cutscene.queue_free()
+
+
+func _close_open_panels_for_cutscene() -> void:
+	for child in get_children():
+		if not child is CanvasLayer or not (child as CanvasLayer).visible:
+			continue
+		if child.has_method("close_task"):
+			child.call("close_task")
+		elif child.has_method("close_panel"):
+			child.call("close_panel")
+	if _dialogue_panel != null:
+		_dialogue_panel.visible = false
+
+
 func get_inventory_slot_screen_center() -> Vector2:
 	if _inv_slot_panel == null:
 		return Vector2(610.0, 26.0)
@@ -203,6 +242,8 @@ func _setup_room_common() -> void:
 			gs.objective_changed.connect(_on_objective_changed)
 		if not gs.dialogue_requested.is_connected(_show_dialogue):
 			gs.dialogue_requested.connect(_show_dialogue)
+		if not gs.warning_diary_closed.is_connected(_on_warning_diary_closed):
+			gs.warning_diary_closed.connect(_on_warning_diary_closed)
 
 	var flipped := _is_flipped()
 	_apply_room_flip_immediate(flipped)
@@ -460,6 +501,7 @@ func _build_minimal_hud() -> void:
 	_inv_tex_5 = Player._load_tex("res://assets/items/torch_5.png")
 	_inv_tex_broom = Player._load_tex("res://assets/attic/broom_0.png")
 	_inv_tex_chit = Player._load_tex("res://assets/attic/chit.png")
+	_inv_tex_paper = _inv_tex_chit
 
 	_room_label = Label.new()
 	_room_label.position = Vector2(8.0, 6.0)
@@ -569,7 +611,13 @@ func _refresh_inventory_slot() -> void:
 		_inv_slot_tag.text = "Empty"
 		return
 	var held := String(gs.held_item)
-	if held == "torch_lit" or (held.is_empty() and gs.has_item("torch_lit")):
+	if held == "code_paper" or (held.is_empty() and gs.has_item("code_paper")):
+		_inv_slot_icon.texture = _inv_tex_paper
+		_inv_slot_tag.text = "Code"
+	elif held == "sink_note" or (held.is_empty() and gs.has_item("sink_note")):
+		_inv_slot_icon.texture = _inv_tex_paper
+		_inv_slot_tag.text = "Note"
+	elif held == "torch_lit" or (held.is_empty() and gs.has_item("torch_lit")):
 		_inv_slot_icon.texture = _inv_tex_4
 		_inv_slot_tag.text = "Lit"
 	elif held == "torch_unlit" or (held.is_empty() and gs.has_item("torch_unlit")):
@@ -593,7 +641,12 @@ func _on_inventory_slot_gui_input(event: InputEvent) -> void:
 	if not mouse_event.pressed or mouse_event.button_index != MOUSE_BUTTON_LEFT:
 		return
 	var gs := _get_game_state()
-	if gs == null or bool(gs.lamp_puzzle_solved) or not gs.has_item("chit_riddle"):
+	if gs == null:
+		return
+	if _on_inventory_item_clicked(gs):
+		_inv_slot_panel.accept_event()
+		return
+	if bool(gs.lamp_puzzle_solved) or not gs.has_item("chit_riddle"):
 		return
 	_inv_slot_panel.accept_event()
 	_play_sfx("ui", "interact")
@@ -680,10 +733,14 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _modal_open:
+	var debug_cutscene_key: bool = event is InputEventKey and (event as InputEventKey).keycode == KEY_V
+	if _modal_open and not debug_cutscene_key:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var gs := _get_game_state()
+		if event.keycode == KEY_V:
+			_start_warning_cutscene(true)
+			return
 		if event.keycode == KEY_SPACE or event.keycode == KEY_ENTER:
 			if _dialogue_panel != null and _dialogue_panel.visible:
 				_dialogue_panel.visible = false
@@ -789,6 +846,10 @@ func _on_room_interact(_data: Dictionary) -> void:
 
 
 func _on_room_click_custom(_room_local_pos: Vector2) -> bool:
+	return false
+
+
+func _on_inventory_item_clicked(_game_state: Node) -> bool:
 	return false
 
 

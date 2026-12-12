@@ -6,8 +6,10 @@ signal inventory_changed
 signal held_item_changed(item_id: String)
 signal objective_changed(text: String)
 signal dialogue_requested(speaker: String, line: String)
+signal warning_diary_closed
 
 const ATTIC_LIT_HOLDER_TEX := "res://assets/items/torch_6.png"
+const WARNING_CUTSCENE_OBJECTIVE := "Check the kitchen. Something is leaking."
 const RIDDLE_TEXT := "I hang above the bed where you sleep.\nI have no voice, but I answer a turn.\nToo dim, you squint. Too bright, you blink.\nFind the middle, and the world falls back into place."
 
 const ROOM_SCENES := {
@@ -30,6 +32,12 @@ var chit_collected: bool = false
 var lamp_puzzle_solved: bool = false
 var cart_placed: bool = false
 var cart_position: Vector2 = Vector2(390.0, 272.0)
+var warning_read: bool = false
+var cutscene_warning_played: bool = false
+var sink_fixed: bool = false
+var cloth_pulled: bool = false
+var code_paper_found: bool = false
+var suitcase_code: String = "2718"
 
 var inventory: Array[String] = []
 var held_item: String = ""
@@ -93,6 +101,11 @@ func set_objective(text: String) -> void:
 
 func say(speaker: String, line: String) -> void:
 	dialogue_requested.emit(speaker, line)
+
+
+func notify_warning_diary_closed() -> void:
+	warning_read = true
+	warning_diary_closed.emit()
 
 
 func change_room(room_id: String, entry_tag: String = "") -> void:
