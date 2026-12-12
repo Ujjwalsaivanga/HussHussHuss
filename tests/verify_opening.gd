@@ -189,15 +189,57 @@ func _init() -> void:
 	attic.queue_free()
 	await process_frame
 
-	# 5. Test restore_gravity() at story_step >= 4
+	# 5. Test Bedroom Lamp Puzzle (Stage.INTRO after chit_collected) -> restore_gravity() at story_step >= 4
 	var bed_ps := load("res://scenes/Bedroom.tscn") as PackedScene
 	var bed := bed_ps.instantiate() as RoomBase
 	root.add_child(bed)
 	await process_frame
-	gs.call("set_story_step", 4)
-	await create_timer(1.65).timeout
-	if bed.room_world.scale != Vector2.ONE or bed.room_world.position != Vector2.ZERO:
-		errors.append("restore_gravity() failed")
+
+	bed.player.global_position = bed.room_world.to_global(Vector2(276.0, 182.0))
+	gs.set("chit_collected", false)
+	gs.call("remove_item", "chit_riddle")
+	if not (bed.call("_get_room_interactable") as Dictionary).is_empty():
+		errors.append("Bedroom lamp prompt appeared before collecting Attic chit_riddle")
+
+	gs.set("chit_collected", true)
+	gs.call("add_item", "chit_riddle")
+	gs.call("set_held_item", "chit_riddle")
+	var lamp_inter: Dictionary = bed.call("_get_room_interactable")
+	if String(lamp_inter.get("type", "")) != "lamp_puzzle":
+		errors.append("Bedroom lamp_puzzle prompt missing near table_lamp: " + str(lamp_inter))
+
+	bed.call("_open_lamp_puzzle")
+	await process_frame
+	var lamp_modal: MiniatureTaskModal = bed.get("_lamp_modal")
+	if lamp_modal == null or not bed.get("_modal_open") or not bed.player.movement_locked:
+		errors.append("Bedroom lamp puzzle modal did not open cleanly")
+	else:
+		if int(lamp_modal.get_state().get("stage", -1)) != MiniaturePuzzle.Stage.INTRO or not lamp_modal.puzzle.single_level_mode:
+			errors.append("Bedroom lamp modal did not launch Stage.INTRO in single_level_mode")
+		# Cancel without solving -> gravity remains flipped
+		lamp_modal.close_task()
+		await process_frame
+		if bool(gs.get("lamp_puzzle_solved")) or int(gs.get("story_step")) >= 4:
+			errors.append("Closing lamp modal early should not mark solved or restore gravity")
+
+		# Re-open and solve Stage.INTRO -> auto-closes after 1.2s and triggers restore_gravity()
+		bed.call("_open_lamp_puzzle")
+		await process_frame
+		lamp_modal = bed.get("_lamp_modal")
+		lamp_modal.puzzle.call("_finish_current_stage", MiniaturePuzzle.Stage.INTRO, MiniaturePuzzle.Stage.POUR)
+		await create_timer(1.45).timeout
+		if bed.get("_lamp_modal") != null or bed.get("_modal_open") or bed.player.movement_locked:
+			errors.append("Bedroom lamp modal did not close and unlock player after win")
+		if not bool(gs.get("lamp_puzzle_solved")) or gs.call("has_item", "chit_riddle"):
+			errors.append("Lamp solved state or chit_riddle consumption missing after win")
+		if int(gs.get("story_step")) != 4:
+			errors.append("Expected story_step == 4 after lamp win, got %d" % int(gs.get("story_step")))
+		if String(gs.get("objective_text")) != "Inspect the miniature showcase in the bedroom.":
+			errors.append("Objective mismatch after lamp win: " + String(gs.get("objective_text")))
+
+		await create_timer(1.5).timeout
+		if bed.room_world.scale != Vector2.ONE or bed.room_world.position != Vector2.ZERO:
+			errors.append("restore_gravity() failed after lamp win")
 	bed.queue_free()
 
 	if errors.is_empty():

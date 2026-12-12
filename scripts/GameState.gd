@@ -27,6 +27,7 @@ var torch_placed_in_holder: bool = false
 var broom_collected: bool = false
 var dust_cleared: bool = false
 var chit_collected: bool = false
+var lamp_puzzle_solved: bool = false
 
 var inventory: Array[String] = []
 var held_item: String = ""

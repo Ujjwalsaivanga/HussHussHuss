@@ -2,8 +2,14 @@ extends RoomBase
 
 const LADDER_POS := Vector2(492.0, 154.0)
 const DOOR_POS := Vector2(76.0, 154.0)
+const LAMP_POS := Vector2(276.0, 166.0)
+const LAMP_INTERACT_RADIUS := 54.0
 
 var _tex := {}
+var _lamp_sprite: Sprite2D
+var _lamp_mat: ShaderMaterial
+var _lamp_modal: MiniatureTaskModal
+var _lamp_won_pending_restore: bool = false
 
 
 func _ready() -> void:
@@ -43,8 +49,98 @@ func _ready() -> void:
 	_setup_room_common()
 	if player != null:
 		player.set_darkness_light_enabled(false)
+	if room_world != null:
+		_lamp_sprite = room_world.get_node_or_null("Prop_drawer_unit/table_lamp") as Sprite2D
+		if _lamp_sprite != null:
+			_lamp_mat = _make_outline_mat()
+			_lamp_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			_lamp_sprite.material = _lamp_mat
 	if _backdrop != null:
 		_backdrop.queue_redraw()
+
+
+func _process(delta: float) -> void:
+	super._process(delta)
+	if _lamp_mat != null and player != null:
+		var show_outline := not _modal_open and _can_interact_lamp() and player.global_position.distance_to(_lamp_world_pos()) <= LAMP_INTERACT_RADIUS
+		_lamp_mat.set_shader_parameter("outline_alpha", 1.0 if show_outline else 0.0)
+
+
+func _can_interact_lamp() -> bool:
+	var gs := _get_game_state()
+	if gs == null or bool(gs.lamp_puzzle_solved):
+		return false
+	return bool(gs.chit_collected) or gs.has_item("chit_riddle")
+
+
+func _lamp_world_pos() -> Vector2:
+	return room_world.to_global(LAMP_POS) if room_world != null else LAMP_POS
+
+
+func _get_room_interactable() -> Dictionary:
+	if player == null or not _can_interact_lamp():
+		return {}
+	if player.global_position.distance_to(_lamp_world_pos()) <= LAMP_INTERACT_RADIUS:
+		return {"type": "lamp_puzzle", "label": "E - Use Table Lamp (First Ripple)"}
+	return {}
+
+
+func _on_room_interact(data: Dictionary) -> void:
+	if String(data.get("type", "")) == "lamp_puzzle":
+		_open_lamp_puzzle()
+
+
+func _on_room_click_custom(room_local_pos: Vector2) -> bool:
+	if not _can_interact_lamp():
+		return false
+	var lamp_rect := Rect2(LAMP_POS.x - 24.0, LAMP_POS.y - 76.0, 48.0, 82.0)
+	if not lamp_rect.has_point(room_local_pos):
+		return false
+	if player != null and player.global_position.distance_to(_lamp_world_pos()) <= LAMP_INTERACT_RADIUS + 8.0:
+		_open_lamp_puzzle()
+	else:
+		var gs := _get_game_state()
+		if gs != null:
+			gs.say("Girl", "I should walk closer to the table lamp.")
+	return true
+
+
+func _open_lamp_puzzle() -> void:
+	if not _can_interact_lamp():
+		return
+	if _lamp_modal != null and is_instance_valid(_lamp_modal):
+		return
+	_lamp_won_pending_restore = false
+	_play_sfx("ui", "interact")
+	_lamp_modal = MiniatureTaskModal.launch(
+		self,
+		MiniaturePuzzle.Stage.INTRO,
+		Callable(self, "_on_lamp_puzzle_completed"),
+		true,
+		1.2
+	)
+	_lamp_modal.task_closed.connect(_on_lamp_modal_closed)
+
+
+func _on_lamp_puzzle_completed() -> void:
+	_lamp_won_pending_restore = true
+	var gs := _get_game_state()
+	if gs != null:
+		gs.lamp_puzzle_solved = true
+
+
+func _on_lamp_modal_closed() -> void:
+	_lamp_modal = null
+	if not _lamp_won_pending_restore:
+		return
+	_lamp_won_pending_restore = false
+	var gs := _get_game_state()
+	if gs != null:
+		gs.lamp_puzzle_solved = true
+		gs.remove_item("chit_riddle")
+		gs.set_story_step(4)
+		gs.set_objective("Inspect the miniature showcase in the bedroom.")
+		gs.say("Girl", "The room fell back into place! Something near the miniature showcase looks different.")
 
 
 func _draw_backdrop(canvas: Node2D) -> void:

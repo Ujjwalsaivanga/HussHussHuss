@@ -122,37 +122,6 @@ func _ready() -> void:
 		_backdrop.queue_redraw()
 
 
-func _make_outline_mat() -> ShaderMaterial:
-	var shader := Shader.new()
-	shader.code = """
-shader_type canvas_item;
-uniform float outline_alpha = 0.0;
-uniform vec4 outline_color : source_color = vec4(1.0, 0.88, 0.38, 1.0);
-
-void fragment() {
-	vec4 col = texture(TEXTURE, UV);
-	if (col.a < 0.1 && outline_alpha > 0.0) {
-		vec2 px = TEXTURE_PIXEL_SIZE * 2.0;
-		float a = 0.0;
-		a = max(a, texture(TEXTURE, UV + vec2(px.x, 0.0)).a);
-		a = max(a, texture(TEXTURE, UV - vec2(px.x, 0.0)).a);
-		a = max(a, texture(TEXTURE, UV + vec2(0.0, px.y)).a);
-		a = max(a, texture(TEXTURE, UV - vec2(0.0, px.y)).a);
-		if (a > 0.2) {
-			COLOR = vec4(outline_color.rgb, outline_alpha);
-		} else {
-			COLOR = col;
-		}
-	} else {
-		COLOR = col;
-	}
-}
-"""
-	var mat := ShaderMaterial.new()
-	mat.shader = shader
-	return mat
-
-
 func _setup_wall_holder() -> void:
 	_holder_mat = _make_outline_mat()
 	_holder_sprite = Sprite2D.new()
