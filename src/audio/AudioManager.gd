@@ -1,0 +1,233 @@
+extends Node
+
+## AudioManager (Godot 4.x Autoload Singleton)
+## CP1: Bus setup, 10-player pool, priority voice stealing, stream caching, and dB volume control.
+
+const POOL_SIZE: int = 10
+
+const DEFAULT_MUSIC_DB: float = -8.0
+const DEFAULT_SFX_DB: float = -3.0
+const DEFAULT_VOICE_DB: float = 0.0
+const TASK_PANEL_DUCK_DB: float = -4.0
+
+const PRIORITY_UI: int = 10
+const PRIORITY_VOICE: int = 10
+const PRIORITY_STORY: int = 9
+const PRIORITY_WORLD: int = 5
+const PRIORITY_FOOTSTEPS: int = 2
+
+const CATEGORY_TO_BUS: Dictionary = {
+	"ui": "SFX/UI",
+	"world": "SFX/World",
+	"story": "SFX/Story",
+	"footsteps": "SFX/Footsteps",
+}
+
+const CATEGORY_PRIORITY: Dictionary = {
+	"ui": PRIORITY_UI,
+	"world": PRIORITY_WORLD,
+	"story": PRIORITY_STORY,
+	"footsteps": PRIORITY_FOOTSTEPS,
+}
+
+# Pre-allocated SFX/Voice pool: Array of {player, in_use, priority, started_at}
+var Pool: Array[Dictionary] = []
+
+# Dedicated music player pre-allocated in _ready() (CP2 will add crossfade player)
+var _music_player: AudioStreamPlayer = null
+var _current_music_state: String = "stop"
+
+# Stream cache keyed by resource path
+var _stream_cache: Dictionary = {}
+
+# Track base Music bus volume and task panel ducking state
+var _music_base_db: float = DEFAULT_MUSIC_DB
+var _task_panel_open: bool = false
+
+
+func _ready() -> void:
+	_ensure_buses()
+	_apply_default_bus_volumes()
+	_init_pool()
+	_init_music_player()
+
+
+func _ensure_buses() -> void:
+	# Top-level buses routed to Master
+	for bus_name in ["Music", "SFX", "Voice"]:
+		_ensure_bus(bus_name, "Master")
+
+	# SFX sub-buses routed to SFX
+	for sub_bus in ["SFX/UI", "SFX/World", "SFX/Story", "SFX/Footsteps"]:
+		_ensure_bus(sub_bus, "SFX")
+
+
+func _ensure_bus(bus_name: String, send_to: String) -> void:
+	var idx: int = AudioServer.get_bus_index(bus_name)
+	if idx == -1:
+		push_error("audio: missing bus '%s', creating at runtime" % bus_name)
+		AudioServer.add_bus()
+		idx = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(idx, bus_name)
+
+	if AudioServer.get_bus_send(idx) != send_to:
+		AudioServer.set_bus_send(idx, send_to)
+
+
+func _apply_default_bus_volumes() -> void:
+	_set_bus_db("Music", _music_base_db)
+	_set_bus_db("SFX", DEFAULT_SFX_DB)
+	_set_bus_db("Voice", DEFAULT_VOICE_DB)
+
+
+func _set_bus_db(bus_name: String, db: float) -> void:
+	var idx: int = AudioServer.get_bus_index(bus_name)
+	if idx == -1:
+		push_error("audio: invalid bus index for '%s'" % bus_name)
+		return
+	AudioServer.set_bus_volume_db(idx, db)
+
+
+func _init_pool() -> void:
+	Pool.clear()
+	for i in range(POOL_SIZE):
+		var player := AudioStreamPlayer.new()
+		player.name = "PoolPlayer_%d" % i
+		add_child(player)
+		var entry: Dictionary = {
+			"player": player,
+			"in_use": false,
+			"priority": 0,
+			"started_at": 0.0,
+		}
+		player.finished.connect(_on_pool_player_finished.bind(entry))
+		Pool.append(entry)
+
+
+func _init_music_player() -> void:
+	_music_player = AudioStreamPlayer.new()
+	_music_player.name = "MusicPlayer"
+	_music_player.bus = "Music"
+	add_child(_music_player)
+
+
+func _on_pool_player_finished(entry: Dictionary) -> void:
+	entry["in_use"] = false
+
+
+func _acquire_pool_entry(priority: int) -> Dictionary:
+	# 1. Return first free player
+	for entry in Pool:
+		if not entry["in_use"]:
+			return entry
+
+	# 2. Voice stealing: lowest priority, then oldest started_at
+	var victim: Dictionary = Pool[0]
+	for entry in Pool:
+		if entry["priority"] < victim["priority"]:
+			victim = entry
+		elif entry["priority"] == victim["priority"] and entry["started_at"] < victim["started_at"]:
+			victim = entry
+
+	var victim_player: AudioStreamPlayer = victim["player"]
+	victim_player.stop()
+	victim["in_use"] = false
+	return victim
+
+
+func _load_stream(path: String) -> AudioStream:
+	if _stream_cache.has(path):
+		return _stream_cache[path]
+
+	if not ResourceLoader.exists(path):
+		push_warning("audio: missing file %s" % path)
+		return null
+
+	var stream: AudioStream = ResourceLoader.load(path) as AudioStream
+	if stream == null:
+		push_warning("audio: missing file %s" % path)
+		return null
+
+	_stream_cache[path] = stream
+	return stream
+
+
+func PlayMusic(state: String) -> void:
+	if state == "stop":
+		StopAllMusic()
+		return
+
+	if state not in ["calm", "unsettling", "chase"]:
+		push_warning("audio: unknown music state '%s'" % state)
+		return
+
+	var path: String = "res://assets/audio/music/%s.ogg" % state
+	var stream: AudioStream = _load_stream(path)
+	if stream == null:
+		return
+
+	_current_music_state = state
+	_music_player.bus = "Music"
+	_music_player.stream = stream
+	_music_player.play()
+
+
+func PlaySFX(category: String, clip: String) -> void:
+	var key: String = category.to_lower()
+	if not CATEGORY_TO_BUS.has(key):
+		push_warning("audio: unknown SFX category '%s'" % category)
+		return
+
+	var path: String = "res://assets/audio/sfx/%s/%s.wav" % [key, clip]
+	var stream: AudioStream = _load_stream(path)
+	if stream == null:
+		return
+
+	var priority: int = CATEGORY_PRIORITY[key]
+	var entry: Dictionary = _acquire_pool_entry(priority)
+	var player: AudioStreamPlayer = entry["player"]
+
+	entry["in_use"] = true
+	entry["priority"] = priority
+	entry["started_at"] = Time.get_ticks_msec() / 1000.0
+
+	player.bus = CATEGORY_TO_BUS[key]
+	player.stream = stream
+	player.play()
+
+
+func PlayVoice(clip: String) -> void:
+	var path: String = "res://assets/audio/voice/%s.wav" % clip
+	var stream: AudioStream = _load_stream(path)
+	if stream == null:
+		return
+
+	var entry: Dictionary = _acquire_pool_entry(PRIORITY_VOICE)
+	var player: AudioStreamPlayer = entry["player"]
+
+	entry["in_use"] = true
+	entry["priority"] = PRIORITY_VOICE
+	entry["started_at"] = Time.get_ticks_msec() / 1000.0
+
+	player.bus = "Voice"
+	player.stream = stream
+	player.play()
+
+
+func SetTaskPanelOpen(open: bool) -> void:
+	_task_panel_open = open
+	var target_db: float = _music_base_db + (TASK_PANEL_DUCK_DB if open else 0.0)
+	_set_bus_db("Music", target_db)
+
+
+func StopAllMusic() -> void:
+	_current_music_state = "stop"
+	if _music_player != null:
+		_music_player.stop()
+
+
+func StopAllSFX() -> void:
+	for entry in Pool:
+		var player: AudioStreamPlayer = entry["player"]
+		player.stop()
+		entry["in_use"] = false
