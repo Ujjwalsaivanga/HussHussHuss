@@ -17,6 +17,7 @@ config/features=PackedStringArray("4.4", "GL Compatibility")
 [autoload]
 
 AudioManager="*res://src/audio/AudioManager.gd"
+StoryAudio="*res://src/audio/StoryAudio.gd"
 
 [display]
 
