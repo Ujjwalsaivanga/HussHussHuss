@@ -11,7 +11,7 @@ var _sink_sprite: Sprite2D
 var _sink_mat: ShaderMaterial
 var _sink_fx_layer: Node2D
 var _sink_anim_time: float = 0.0
-var _sink_sfx_timer: float = 0.35
+var _sink_sfx_timer: float = 0.08
 var _sink_modal: MiniatureTaskModal
 var _sink_won_pending: bool = false
 
@@ -117,7 +117,7 @@ func _process(delta: float) -> void:
 	if not _modal_open:
 		_sink_sfx_timer -= dt
 		if _sink_sfx_timer <= 0.0:
-			_sink_sfx_timer = 1.35
+			_sink_sfx_timer = 1.55
 			_play_sfx("world", "sink_leak")
 
 
