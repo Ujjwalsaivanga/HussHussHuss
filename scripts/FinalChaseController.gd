@@ -463,10 +463,10 @@ void fragment() {
 
 	float d = distance(uv, vec2(0.5, 0.5));
 	float pulse = 0.85 + 0.15 * sin(time_val * (3.5 + 5.0 * closeness));
-	float vig_inner = mix(0.46, 0.22, closeness);
-	float vig_outer = mix(0.94, 0.82, closeness);
-	float vig = smoothstep(vig_inner, vig_outer, d) * mix(0.16, 0.86, closeness) * red_strength * pulse;
-	col = mix(col, vec3(0.58, 0.03, 0.05), clamp(vig, 0.0, 0.86));
+	float vig_inner = mix(0.64, 0.24, closeness);
+	float vig_outer = mix(1.02, 0.82, closeness);
+	float vig = smoothstep(vig_inner, vig_outer, d) * mix(0.08, 0.82, closeness) * red_strength * pulse;
+	col = mix(col, vec3(0.58, 0.03, 0.05), clamp(vig, 0.0, 0.82));
 
 	COLOR = vec4(col, red_strength > 0.01 ? 1.0 : 0.0);
 }
@@ -579,7 +579,7 @@ func _start_chase_run_state(room: Node, player_pos: Vector2, with_appear_beat: b
 	gs.set_objective("ESCAPE! Get to the front door!" if ESCAPE_DOOR == "front" else "ESCAPE! Reach the kitchen back door!")
 	_time_left = CHASE_TIME
 	_unlock_timer = 0.0
-	_smoothed_closeness = 0.18
+	_smoothed_closeness = 0.05
 	_passed_room_sfx_done = false
 	_flicker_caption_shown = false
 	_stairs_transitioning = false
@@ -949,13 +949,13 @@ func _process_running(dt: float) -> void:
 		speed_mult = TIMEOUT_SPEED_RATIO / COUNTERPART_SPEED_RATIO
 	_advance_counterpart_along_trail(dt, speed_mult)
 
-	# Compute closeness (faint red when far/fast, deep red as Counterpart closes in)
+	# Compute closeness (ultra-faint red when far/fast, deep red only as Counterpart gets close)
 	var dist := 999.0
 	if _cp_room == rid and p != null:
 		dist = _cp_pos.distance_to(p.global_position)
 	elif _cp_room == "bedroom" and rid == "living":
 		dist = _cp_pos.distance_to(Vector2(76.0, 162.0)) + (p.global_position.distance_to(Vector2(76.0, 174.0)) if p != null else 100.0)
-	var target_closeness := 1.0 - clampf(dist / 260.0, 0.0, 1.0)
+	var target_closeness := 1.0 - clampf(dist / 175.0, 0.0, 1.0)
 	_smoothed_closeness = lerpf(_smoothed_closeness, target_closeness, minf(1.0, dt * 5.0))
 	var closeness := _smoothed_closeness
 
@@ -1049,7 +1049,7 @@ func _advance_counterpart_along_trail(dt: float, speed_mult: float) -> void:
 		var flk := _flk()
 		var in_blk := flk != null and bool(flk.get("is_blackout"))
 		var red_mode := gs != null and bool(gs.get("reduce_shake_and_flicker"))
-		_cp_node.update_visual_fx(dt, in_blk, 0.85, red_mode)
+		_cp_node.update_visual_fx(dt, in_blk, 0.85, red_mode, _smoothed_closeness)
 		if move_dir.length_squared() > 0.01:
 			var am := _am()
 			if am != null and randf() < dt * 3.6 and am.has_method("PlayNamedSFX"):
@@ -1060,12 +1060,13 @@ func _update_visual_atmosphere(dt: float, room: Node, closeness: float) -> void:
 	var flk := _flk()
 	var gs := _gs()
 	var reduced := gs != null and bool(gs.get("reduce_shake_and_flicker"))
+	var red_curve := pow(closeness, 1.55)
 	if flk != null and flk.has_method("set_counterpart_context"):
 		var rid := String(room.get("room_id")) if room != null else ""
 		flk.call("set_counterpart_context", _cp_room, _cp_pos, rid, closeness)
 	if _fx_shader_mat != null:
-		_fx_shader_mat.set_shader_parameter("closeness", closeness)
-		_fx_shader_mat.set_shader_parameter("red_strength", lerpf(0.22, 1.0, closeness))
+		_fx_shader_mat.set_shader_parameter("closeness", red_curve)
+		_fx_shader_mat.set_shader_parameter("red_strength", lerpf(0.06, 1.0, red_curve))
 		_fx_shader_mat.set_shader_parameter("reduced", 1.0 if reduced else 0.0)
 		_fx_shader_mat.set_shader_parameter("time_val", Time.get_ticks_msec() * 0.001)
 	if _shadow_drawer != null and is_instance_valid(_shadow_drawer):

@@ -70,8 +70,8 @@ func _ready() -> void:
 	_red_light.name = "CounterpartRedLight"
 	_red_light.position = Vector2(0.0, -30.0)
 	_red_light.color = Color(1.0, 0.14, 0.16, 1.0)
-	_red_light.energy = 1.35
-	_red_light.texture_scale = 2.6
+	_red_light.energy = 0.65
+	_red_light.texture_scale = 1.65
 	_red_light.blend_mode = Light2D.BLEND_MODE_ADD
 	_red_light.texture = Player._create_radial_light_texture(128, 60.0)
 	add_child(_red_light)
@@ -151,7 +151,7 @@ func _spawn_afterimage() -> void:
 		_afterimages.pop_front()
 
 
-func update_visual_fx(dt: float, blackout: bool, flicker_mult: float, reduced: bool) -> void:
+func update_visual_fx(dt: float, blackout: bool, flicker_mult: float, reduced: bool, closeness: float = 0.0) -> void:
 	if _glitch_active_t > 0.0:
 		_glitch_active_t -= dt
 		if _glitch_active_t <= 0.0:
@@ -183,7 +183,8 @@ func update_visual_fx(dt: float, blackout: bool, flicker_mult: float, reduced: b
 		if _dissolving:
 			_red_light.energy = maxf(0.0, _red_light.energy - dt * 1.6)
 		else:
-			_red_light.energy = (0.28 if blackout else 1.25) * clampf(0.65 + 0.45 * flicker_mult, 0.3, 1.35)
+			var prox_e := lerpf(0.50, 1.15, clampf(closeness, 0.0, 1.0))
+			_red_light.energy = (0.22 if blackout else prox_e) * clampf(0.70 + 0.35 * flicker_mult, 0.3, 1.2)
 
 	# Decay afterimages (also flicker subtly with emergency lighting)
 	for i in range(_afterimages.size() - 1, -1, -1):

@@ -4,9 +4,9 @@ extends Node
 ## restoring every element's exact base energy, modulate, color, and position on stop.
 
 const GROUP_NAME := "flickerable"
-const FAINT_RED_MODULATE := Color(0.90, 0.68, 0.68, 1.0)
-const RED_EMERGENCY_MODULATE := Color(0.46, 0.17, 0.19, 1.0)
-const REDUCED_EMERGENCY_MODULATE := Color(0.76, 0.56, 0.56, 1.0)
+const FAINT_RED_MODULATE := Color(0.96, 0.90, 0.90, 1.0)
+const RED_EMERGENCY_MODULATE := Color(0.56, 0.24, 0.26, 1.0)
+const REDUCED_EMERGENCY_MODULATE := Color(0.78, 0.60, 0.60, 1.0)
 const MAX_FLASHES_PER_SEC: int = 3
 
 var active: bool = false
@@ -298,13 +298,14 @@ func _update_flickerable_node(node: Node, dt: float, reduced: bool) -> void:
 		var cm := node as CanvasModulate
 		var base_c: Color = node.get_meta("_flk_base_color", Color.WHITE)
 		var deep_tint := REDUCED_EMERGENCY_MODULATE if reduced else RED_EMERGENCY_MODULATE
-		var target_tint := FAINT_RED_MODULATE.lerp(deep_tint, _closeness)
+		var red_curve := pow(_closeness, 1.55)
+		var target_tint := FAINT_RED_MODULATE.lerp(deep_tint, red_curve)
 		var mixed := base_c.lerp(target_tint, _red_blend)
 		if is_blackout and not reduced:
 			cm.color = mixed * 0.22
 		else:
-			var lum_min := lerpf(0.86, 0.72, _closeness)
-			var mod_lum := clampf(lerpf(lum_min, 1.04, mult), 0.70 if reduced else 0.45, 1.06)
+			var lum_min := lerpf(0.92, 0.74, red_curve)
+			var mod_lum := clampf(lerpf(lum_min, 1.02, mult), 0.70 if reduced else 0.48, 1.04)
 			cm.color = mixed * mod_lum
 	elif node is CanvasItem:
 		var ci := node as CanvasItem
