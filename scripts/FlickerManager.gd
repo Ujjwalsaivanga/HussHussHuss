@@ -4,8 +4,9 @@ extends Node
 ## restoring every element's exact base energy, modulate, color, and position on stop.
 
 const GROUP_NAME := "flickerable"
+const FAINT_RED_MODULATE := Color(0.90, 0.68, 0.68, 1.0)
 const RED_EMERGENCY_MODULATE := Color(0.46, 0.17, 0.19, 1.0)
-const REDUCED_EMERGENCY_MODULATE := Color(0.68, 0.42, 0.42, 1.0)
+const REDUCED_EMERGENCY_MODULATE := Color(0.76, 0.56, 0.56, 1.0)
 const MAX_FLASHES_PER_SEC: int = 3
 
 var active: bool = false
@@ -20,6 +21,7 @@ var _blackout_timer: float = 0.0
 var _counterpart_world_pos: Vector2 = Vector2(-9999.0, -9999.0)
 var _counterpart_room: String = ""
 var _current_room_id: String = ""
+var _closeness: float = 0.0
 var _passed_rooms: Dictionary = {}
 var _passed_elapsed: Dictionary = {}
 var _flash_times: Array[float] = []
@@ -92,10 +94,11 @@ func mark_room_passed(room_id_str: String) -> void:
 		_passed_elapsed[room_id_str] = 0.0
 
 
-func set_counterpart_context(room_id_str: String, world_pos: Vector2, current_room_str: String) -> void:
+func set_counterpart_context(room_id_str: String, world_pos: Vector2, current_room_str: String, closeness: float = 0.0) -> void:
 	_counterpart_room = room_id_str
 	_counterpart_world_pos = world_pos
 	_current_room_id = current_room_str
+	_closeness = clampf(closeness, 0.0, 1.0)
 
 
 func trigger_brief_blackout(duration: float = 0.15) -> void:
@@ -294,12 +297,14 @@ func _update_flickerable_node(node: Node, dt: float, reduced: bool) -> void:
 	elif node is CanvasModulate:
 		var cm := node as CanvasModulate
 		var base_c: Color = node.get_meta("_flk_base_color", Color.WHITE)
-		var target_tint := REDUCED_EMERGENCY_MODULATE if reduced else RED_EMERGENCY_MODULATE
+		var deep_tint := REDUCED_EMERGENCY_MODULATE if reduced else RED_EMERGENCY_MODULATE
+		var target_tint := FAINT_RED_MODULATE.lerp(deep_tint, _closeness)
 		var mixed := base_c.lerp(target_tint, _red_blend)
 		if is_blackout and not reduced:
 			cm.color = mixed * 0.22
 		else:
-			var mod_lum := clampf(lerpf(0.75, 1.05, mult), 0.70 if reduced else 0.45, 1.08)
+			var lum_min := lerpf(0.86, 0.72, _closeness)
+			var mod_lum := clampf(lerpf(lum_min, 1.04, mult), 0.70 if reduced else 0.45, 1.06)
 			cm.color = mixed * mod_lum
 	elif node is CanvasItem:
 		var ci := node as CanvasItem
