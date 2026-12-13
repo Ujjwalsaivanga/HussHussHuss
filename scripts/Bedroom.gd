@@ -7,6 +7,9 @@ const LAMP_INTERACT_RADIUS := 54.0
 const SUITCASE_POS := Vector2(104.0, 260.0)
 const SUITCASE_INTERACT_RADIUS := 54.0
 
+const DREAMCATCHER_HOOK_POS := Vector2(122.0, 132.0)
+const DREAMCATCHER_HOOK_RADIUS := 38.0
+
 var _tex := {}
 var _lamp_sprite: Sprite2D
 var _lamp_mat: ShaderMaterial
@@ -21,6 +24,7 @@ var _suitcase_closed_tex: Texture2D
 var _suitcase_open_tex: Texture2D
 var _lock_ui_tex: Texture2D
 var _tassel_tex: Texture2D
+var _dreamcatcher_full_tex: Texture2D
 var _suitcase_modal: CanvasLayer
 var _suitcase_digits: Array[int] = [0, 0, 0, 0]
 var _suitcase_digit_labels: Array[Label] = []
@@ -109,6 +113,13 @@ func _get_room_interactable() -> Dictionary:
 		if gs != null and bool(gs.suitcase_unlocked):
 			return {"type": "suitcase", "label": "E - Search Open Suitcase"}
 		return {"type": "suitcase", "label": "E - Unlock Suitcase"}
+	var gs2 := _get_game_state()
+	if gs2 != null and bool(gs2.dreamcatcher_restored) and not bool(gs2.dreamcatcher_hung):
+		var hook_world := DREAMCATCHER_HOOK_POS
+		if room_world != null:
+			hook_world = room_world.to_global(DREAMCATCHER_HOOK_POS)
+		if player.global_position.distance_to(hook_world) <= DREAMCATCHER_HOOK_RADIUS:
+			return {"type": "dreamcatcher_hook", "label": "E - Hang Whole Dreamcatcher"}
 	return {}
 
 
@@ -118,6 +129,8 @@ func _on_room_interact(data: Dictionary) -> void:
 		_open_lamp_puzzle()
 	elif t == "suitcase":
 		_open_suitcase_modal()
+	elif t == "dreamcatcher_hook":
+		_hang_dreamcatcher()
 
 
 func _on_room_click_custom(room_local_pos: Vector2) -> bool:
@@ -205,6 +218,13 @@ func _draw_backdrop(canvas: Node2D) -> void:
 	if wtex != null:
 		canvas.draw_texture_rect(wtex, Rect2(534.0, 36.0, float(wtex.get_width()), float(wtex.get_height())), false)
 
+	# Wall hook beside the door for the restored Dreamcatcher
+	canvas.draw_rect(Rect2(120.0, 74.0, 4.0, 4.0), Color(0.28, 0.22, 0.18, 0.9))
+	canvas.draw_rect(Rect2(121.0, 75.0, 2.0, 2.0), Color(0.75, 0.62, 0.42, 0.95))
+	var gs := _get_game_state()
+	if gs != null and bool(gs.dreamcatcher_hung) and _dreamcatcher_full_tex != null:
+		canvas.draw_texture_rect(_dreamcatcher_full_tex, Rect2(101.0, 72.0, 42.0, 56.0), false)
+
 
 func _setup_suitcase() -> void:
 	if room_world == null:
@@ -213,6 +233,7 @@ func _setup_suitcase() -> void:
 	_suitcase_open_tex = Player._load_tex("res://assets/bedroom/suitcase_open.png")
 	_lock_ui_tex = Player._load_tex("res://assets/bedroom/suitcase_lock_ui.png")
 	_tassel_tex = Player._load_tex("res://assets/items/tassel.png")
+	_dreamcatcher_full_tex = Player._load_tex("res://assets/bedroom/dreamcatcher_detailed.png")
 
 	_suitcase_body = StaticBody2D.new()
 	_suitcase_body.name = "BedroomSuitcase"
@@ -428,9 +449,28 @@ func _collect_tassel_from_suitcase() -> void:
 		gs.tassel_collected = true
 		gs.add_item("tassel")
 		gs.set_held_item("tassel")
-		gs.set_objective("Combine the missing Tassel with Mom's Dreamcatcher!")
-		gs.say("Girl", "Found the missing crimson tassel! Now I can restore Mom's dreamcatcher.")
+		if _tassel_tex != null:
+			play_fly_to_inventory(Vector2(320.0, 180.0), _tassel_tex, Vector2(1.0, 1.0))
+		if gs.has_item("dreamcatcher_incomplete"):
+			gs.set_objective("Open Bag [B] and join the Tassel with Mom's Dreamcatcher!")
+			gs.say("Girl", "Found the missing crimson tassel! Press B to join it with Mom's half dreamcatcher!")
+		else:
+			gs.set_objective("Find Mom's half Dreamcatcher in the Living Room box, then join them in Bag [B]!")
+			gs.say("Girl", "Found the missing crimson tassel! Now I need Mom's half dreamcatcher from the Living Room.")
 	_close_suitcase_modal()
+
+
+func _hang_dreamcatcher() -> void:
+	var gs := _get_game_state()
+	if gs == null or not bool(gs.dreamcatcher_restored) or bool(gs.dreamcatcher_hung):
+		return
+	gs.dreamcatcher_hung = true
+	gs.remove_item("dreamcatcher_restored")
+	_play_sfx("ui", "success")
+	gs.set_objective("Mom's whole Dreamcatcher is back on the wall!")
+	gs.say("Girl", "Mom's dreamcatcher is finally whole and hanging safely on my wall.")
+	if _backdrop != null:
+		_backdrop.queue_redraw()
 
 
 func _close_suitcase_modal() -> void:

@@ -61,6 +61,11 @@ var _inv_tex_broom: Texture2D
 var _inv_tex_chit: Texture2D
 var _inv_tex_paper: Texture2D
 var _inv_tex_tassel: Texture2D
+var _inv_tex_dream_half: Texture2D
+var _inv_tex_dream_full: Texture2D
+var _bag_panel: PanelContainer
+var _bag_items_box: VBoxContainer
+var _bag_combine_btn: Button
 var _missing_assets: Array[String] = []
 var _gravity_tween: Tween
 var _shake_timer: float = 0.0
@@ -504,6 +509,8 @@ func _build_minimal_hud() -> void:
 	_inv_tex_chit = Player._load_tex("res://assets/attic/chit.png")
 	_inv_tex_paper = _inv_tex_chit
 	_inv_tex_tassel = Player._load_tex("res://assets/items/tassel.png")
+	_inv_tex_dream_half = Player._load_tex("res://assets/bedroom/dreamcatcher.png")
+	_inv_tex_dream_full = Player._load_tex("res://assets/bedroom/dreamcatcher_detailed.png")
 
 	_room_label = Label.new()
 	_room_label.position = Vector2(8.0, 6.0)
@@ -551,6 +558,47 @@ func _build_minimal_hud() -> void:
 	_inv_slot_tag.add_theme_color_override("font_color", Color(0.9, 0.84, 0.72, 0.9))
 	_inv_slot_tag.text = "Empty"
 	slot_vbox.add_child(_inv_slot_tag)
+
+	# Bag drawer (toggled with B or clicking the top-right slot)
+	_bag_panel = PanelContainer.new()
+	_bag_panel.name = "BagPanel"
+	_bag_panel.position = Vector2(468.0, 54.0)
+	_bag_panel.custom_minimum_size = Vector2(164.0, 0.0)
+	_bag_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_bag_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_bag_panel.visible = false
+	var bag_style := StyleBoxFlat.new()
+	bag_style.bg_color = Color(0.08, 0.07, 0.12, 0.94)
+	bag_style.border_color = Color(0.68, 0.54, 0.36, 0.95)
+	bag_style.set_border_width_all(2)
+	bag_style.set_corner_radius_all(5)
+	bag_style.content_margin_left = 6.0
+	bag_style.content_margin_right = 6.0
+	bag_style.content_margin_top = 5.0
+	bag_style.content_margin_bottom = 6.0
+	_bag_panel.add_theme_stylebox_override("panel", bag_style)
+	_hud_layer.add_child(_bag_panel)
+
+	var bag_vbox := VBoxContainer.new()
+	bag_vbox.add_theme_constant_override("separation", 4)
+	_bag_panel.add_child(bag_vbox)
+
+	var bag_title := Label.new()
+	bag_title.text = "Bag [B]"
+	bag_title.add_theme_font_size_override("font_size", 8)
+	bag_title.add_theme_color_override("font_color", Color(0.98, 0.88, 0.62, 0.95))
+	bag_vbox.add_child(bag_title)
+
+	_bag_items_box = VBoxContainer.new()
+	_bag_items_box.add_theme_constant_override("separation", 3)
+	bag_vbox.add_child(_bag_items_box)
+
+	_bag_combine_btn = Button.new()
+	_bag_combine_btn.text = "Join Tassel + Dreamcatcher"
+	_bag_combine_btn.add_theme_font_size_override("font_size", 8)
+	_bag_combine_btn.visible = false
+	_bag_combine_btn.pressed.connect(_on_bag_combine_pressed)
+	bag_vbox.add_child(_bag_combine_btn)
 
 	_prompt_label = Label.new()
 	_prompt_label.position = Vector2(140.0, 338.0)
@@ -613,7 +661,13 @@ func _refresh_inventory_slot() -> void:
 		_inv_slot_tag.text = "Empty"
 		return
 	var held := String(gs.held_item)
-	if held == "tassel" or (held.is_empty() and gs.has_item("tassel")):
+	if held == "dreamcatcher_restored" or (held.is_empty() and gs.has_item("dreamcatcher_restored")):
+		_inv_slot_icon.texture = _inv_tex_dream_full
+		_inv_slot_tag.text = "Dream"
+	elif held == "dreamcatcher_incomplete" or (held.is_empty() and gs.has_item("dreamcatcher_incomplete")):
+		_inv_slot_icon.texture = _inv_tex_dream_half
+		_inv_slot_tag.text = "Half"
+	elif held == "tassel" or (held.is_empty() and gs.has_item("tassel")):
 		_inv_slot_icon.texture = _inv_tex_tassel
 		_inv_slot_tag.text = "Tassel"
 	elif held == "code_paper" or (held.is_empty() and gs.has_item("code_paper")):
@@ -637,6 +691,122 @@ func _refresh_inventory_slot() -> void:
 	else:
 		_inv_slot_icon.texture = null
 		_inv_slot_tag.text = "Empty"
+	_refresh_bag_panel()
+
+
+func _get_item_display_name(item_id: String) -> String:
+	match item_id:
+		"dreamcatcher_restored":
+			return "Whole Dreamcatcher"
+		"dreamcatcher_incomplete":
+			return "Half Dreamcatcher"
+		"tassel":
+			return "Crimson Tassel"
+		"code_paper":
+			return "Table Code (7392)"
+		"sink_note":
+			return "Sink Note"
+		"torch_lit":
+			return "Lit Firestick"
+		"torch_unlit":
+			return "Firestick"
+		"chit_riddle":
+			return "Chit Riddle"
+		"clean_broom":
+			return "Broom"
+	return item_id
+
+
+func _get_item_icon_tex(item_id: String) -> Texture2D:
+	match item_id:
+		"dreamcatcher_restored":
+			return _inv_tex_dream_full
+		"dreamcatcher_incomplete":
+			return _inv_tex_dream_half
+		"tassel":
+			return _inv_tex_tassel
+		"code_paper", "sink_note", "chit_riddle":
+			return _inv_tex_chit
+		"torch_lit":
+			return _inv_tex_4
+		"torch_unlit":
+			return _inv_tex_1
+		"clean_broom":
+			return _inv_tex_broom
+	return null
+
+
+func _refresh_bag_panel() -> void:
+	if _bag_panel == null or _bag_items_box == null or _bag_combine_btn == null:
+		return
+	for child in _bag_items_box.get_children():
+		child.queue_free()
+	var gs := _get_game_state()
+	if gs == null:
+		_bag_combine_btn.visible = false
+		return
+	var items: Array = gs.inventory
+	if items.is_empty():
+		var empty_lbl := Label.new()
+		empty_lbl.text = "(Empty)"
+		empty_lbl.add_theme_font_size_override("font_size", 7)
+		empty_lbl.add_theme_color_override("font_color", Color(0.75, 0.72, 0.68, 0.8))
+		_bag_items_box.add_child(empty_lbl)
+	else:
+		var held := String(gs.held_item)
+		for raw_id in items:
+			var item_id := String(raw_id)
+			var btn := Button.new()
+			btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			btn.add_theme_font_size_override("font_size", 7)
+			btn.icon = _get_item_icon_tex(item_id)
+			btn.expand_icon = true
+			var prefix := "> " if item_id == held else ""
+			btn.text = prefix + _get_item_display_name(item_id)
+			btn.pressed.connect(_on_bag_item_selected.bind(item_id))
+			_bag_items_box.add_child(btn)
+	_bag_combine_btn.visible = gs.has_item("dreamcatcher_incomplete") and gs.has_item("tassel")
+
+
+func _toggle_bag_panel() -> void:
+	if _bag_panel == null:
+		return
+	_bag_panel.visible = not _bag_panel.visible
+	_play_sfx("ui", "interact")
+	if _bag_panel.visible:
+		_refresh_bag_panel()
+
+
+func _on_bag_item_selected(item_id: String) -> void:
+	var gs := _get_game_state()
+	if gs == null:
+		return
+	gs.set_held_item(item_id)
+	_play_sfx("ui", "interact")
+
+
+func _on_bag_combine_pressed() -> void:
+	var gs := _get_game_state()
+	if gs != null:
+		_combine_dreamcatcher(gs)
+
+
+func _combine_dreamcatcher(gs: Node) -> bool:
+	if gs == null:
+		return false
+	if not (gs.has_item("dreamcatcher_incomplete") and gs.has_item("tassel")):
+		return false
+	gs.remove_item("dreamcatcher_incomplete")
+	gs.remove_item("tassel")
+	gs.dreamcatcher_restored = true
+	gs.add_item("dreamcatcher_restored")
+	gs.set_held_item("dreamcatcher_restored")
+	_play_sfx("ui", "success")
+	gs.set_objective("Hang the whole Dreamcatcher on the Bedroom wall!")
+	gs.say("Girl", "Joined the crimson tassel with Mom's dreamcatcher! The whole dreamcatcher is ready!")
+	if _bag_panel != null:
+		_bag_panel.visible = false
+	return true
 
 
 func _on_inventory_slot_gui_input(event: InputEvent) -> void:
@@ -650,6 +820,10 @@ func _on_inventory_slot_gui_input(event: InputEvent) -> void:
 		return
 	if _on_inventory_item_clicked(gs):
 		_inv_slot_panel.accept_event()
+		return
+	if gs.inventory.size() > 1 or gs.has_item("dreamcatcher_incomplete") or gs.has_item("tassel") or gs.has_item("dreamcatcher_restored"):
+		_inv_slot_panel.accept_event()
+		_toggle_bag_panel()
 		return
 	if bool(gs.lamp_puzzle_solved) or not gs.has_item("chit_riddle"):
 		return
@@ -745,6 +919,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		var gs := _get_game_state()
 		if event.keycode == KEY_V:
 			_start_warning_cutscene(true)
+			return
+		if event.keycode == KEY_B:
+			_toggle_bag_panel()
+			return
+		if event.keycode == KEY_ESCAPE and _bag_panel != null and _bag_panel.visible:
+			_bag_panel.visible = false
 			return
 		if event.keycode == KEY_SPACE or event.keycode == KEY_ENTER:
 			if _dialogue_panel != null and _dialogue_panel.visible:

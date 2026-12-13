@@ -554,8 +554,23 @@ func _on_room_interact(data: Dictionary) -> void:
 	elif t == "cupboard_box":
 		var gs := _get_game_state()
 		if gs != null:
-			if bool(gs.cart_placed):
-				gs.say("Girl", "I can reach the cupboard box now.")
+			if bool(gs.moms_box_opened):
+				gs.say("Girl", "The box is empty now.")
+			elif bool(gs.cart_placed) or on_cart:
+				gs.moms_box_opened = true
+				gs.add_item("dreamcatcher_incomplete")
+				gs.set_held_item("dreamcatcher_incomplete")
+				var dc_tex := Player._load_tex("res://assets/bedroom/dreamcatcher.png")
+				if dc_tex != null:
+					var from_screen := get_viewport().get_canvas_transform() * room_world.to_global(CUPBOARD_INTERACT_POS - Vector2(0.0, 54.0))
+					play_fly_to_inventory(from_screen, dc_tex, Vector2(1.0, 1.0))
+				_play_sfx("ui", "success")
+				if gs.has_item("tassel"):
+					gs.set_objective("Open Bag [B] and join the Tassel with Mom's Dreamcatcher!")
+					gs.say("Girl", "Found Mom's Dreamcatcher! Press [B] to join it with the crimson tassel!")
+				else:
+					gs.set_objective("Find the missing tassel for Mom's Dreamcatcher.")
+					gs.say("Girl", "Found Mom's Dreamcatcher inside the box! One of its tassels is missing...")
 			else:
 				gs.say("Girl", "Too high to reach.")
 	elif t == "pickup_torch":

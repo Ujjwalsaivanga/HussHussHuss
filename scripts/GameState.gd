@@ -40,6 +40,9 @@ var code_paper_found: bool = false
 var suitcase_code: String = "7392"
 var suitcase_unlocked: bool = false
 var tassel_collected: bool = false
+var moms_box_opened: bool = false
+var dreamcatcher_restored: bool = false
+var dreamcatcher_hung: bool = false
 
 var inventory: Array[String] = []
 var held_item: String = ""
