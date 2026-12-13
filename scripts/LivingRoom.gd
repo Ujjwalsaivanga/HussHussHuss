@@ -271,6 +271,11 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	var gs_ch := _get_game_state()
 	if gs_ch != null and bool(gs_ch.get("chase_active")):
+		var fc := get_node_or_null("/root/FinalChaseController") as FinalChaseController
+		if fc != null and fc.is_chase_active() and FinalChaseController.ESCAPE_DOOR == "kitchen_back" and player != null and room_world != null:
+			if player.global_position.distance_to(room_world.to_global(KITCHEN_DOOR_POS)) <= 28.0:
+				_play_sfx("world", "door_open")
+				gs_ch.change_room("kitchen", "from_living")
 		return
 	if _cart == null or not is_instance_valid(_cart) or player == null:
 		return
@@ -628,6 +633,8 @@ func _on_room_interact(data: Dictionary) -> void:
 	elif t == "chase_kitchen_exit":
 		_play_sfx("world", "door_open")
 		var gs := _get_game_state()
+		if gs != null:
+			gs.change_room("kitchen", "from_living")
 		if gs != null:
 			gs.change_room("kitchen", "from_living")
 	elif t == "cart":

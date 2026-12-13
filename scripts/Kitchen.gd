@@ -6,7 +6,7 @@ const SINK_INTERACT_POS := Vector2(478.0, 198.0)
 const FRIDGE_NOTE_POS := Vector2(168.0, 143.0)
 const CLOTH_POS := Vector2(414.0, 123.0)
 const CLOTH_INTERACT_POS := Vector2(414.0, 206.0)
-const BACK_DOOR_POS := Vector2(598.0, 236.0)
+const BACK_DOOR_POS := Vector2(576.0, 148.0)
 const INTERACT_RADIUS := 64.0
 const PAPER_POS := CLOTH_POS
 const PUDDLE_POS := Vector2(478.0, 190.0)
@@ -41,8 +41,10 @@ var _pending_speaker: String = "Girl"
 var _water_gush_playing: bool = false
 var _chase_setup_done: bool = false
 var _chase_back_door_node: Node2D
+var _chase_key_turn_node: Node2D
 var _chase_escape_light_node: Node2D
 var _chase_unlock_pct: float = 0.0
+var _chase_lock_broken: bool = false
 
 
 func _ready() -> void:
@@ -715,38 +717,99 @@ func setup_chase_room_props() -> void:
 	if _chase_setup_done or room_world == null or FinalChaseController.ESCAPE_DOOR != "kitchen_back":
 		return
 	_chase_setup_done = true
-	spawn_exit_glow_marker(BACK_DOOR_POS + Vector2(-12.0, -24.0), Vector2(26.0, 54.0), Color(1.0, 0.86, 0.44, 0.34))
+	var flk := get_node_or_null("/root/FlickerManager")
+	spawn_exit_glow_marker(BACK_DOOR_POS + Vector2(0.0, -42.0), Vector2(44.0, 88.0), Color(1.0, 0.84, 0.40, 0.28))
+
+	var lamp_fx := Node2D.new()
+	lamp_fx.name = "KitchenCeilingFlicker"
+	lamp_fx.position = Vector2(320.0, 26.0)
+	lamp_fx.z_index = 4
+	lamp_fx.draw.connect(func() -> void:
+		lamp_fx.draw_circle(Vector2(0.0, 12.0), 16.0, Color(1.0, 0.34, 0.28, 0.22))
+	)
+	room_world.add_child(lamp_fx)
+	if flk != null and flk.has_method("register_flickerable"):
+		flk.call("register_flickerable", lamp_fx, {"kind": "ceiling_lamp", "room": "kitchen"})
+
+	for kname in ["Prop_fridge", "Prop_counter"]:
+		var kn := room_world.get_node_or_null(kname)
+		if kn != null and flk != null and flk.has_method("register_flickerable"):
+			flk.call("register_flickerable", kn, {"kind": "light", "room": "kitchen", "delay_beat": kname == "Prop_counter"})
+
 	_chase_back_door_node = Node2D.new()
-	_chase_back_door_node.position = BACK_DOOR_POS
+	_chase_back_door_node.position = Vector2(576.0, 142.0)
 	_chase_back_door_node.z_as_relative = false
-	_chase_back_door_node.z_index = 230
+	_chase_back_door_node.z_index = 135
 	_chase_back_door_node.draw.connect(func() -> void:
-		_chase_back_door_node.draw_rect(Rect2(-8.0, -48.0, 16.0, 48.0), Color("#4a2e1d"))
-		_chase_back_door_node.draw_rect(Rect2(-8.0, -48.0, 16.0, 48.0), Color("#ffd675"), false, 1.5)
+		# Door panel swings open cleanly once unlocked
+		var open_w := lerpf(44.0, 10.0, _chase_unlock_pct)
+		_chase_back_door_node.draw_rect(Rect2(-22.0, -98.0, open_w, 98.0), Color("#4f3529"))
+		_chase_back_door_node.draw_rect(Rect2(-22.0, -98.0, open_w, 98.0), Color("#ffd675"), false, 1.5)
+		if not _chase_lock_broken:
+			# Brass lock plate & padlock over the kitchen exit door
+			_chase_back_door_node.draw_rect(Rect2(-7.0, -58.0, 14.0, 18.0), Color("#3c2618"))
+			_chase_back_door_node.draw_arc(Vector2(0.0, -56.0), 4.5, PI, TAU, 10, Color("#e8c15a"), 2.0)
+			_chase_back_door_node.draw_rect(Rect2(-5.5, -55.0, 11.0, 11.0), Color("#e8c15a"))
+			_chase_back_door_node.draw_rect(Rect2(-5.5, -55.0, 11.0, 11.0), Color("#6b4914"), false, 1.2)
+			_chase_back_door_node.draw_circle(Vector2(0.0, -50.5), 1.6, Color("#1a1008"))
+			_chase_back_door_node.draw_rect(Rect2(-1.0, -49.5, 2.0, 3.5), Color("#1a1008"))
 	)
 	room_world.add_child(_chase_back_door_node)
 	var tex_chair := Player._load_tex("res://assets/living/stool.png")
+	var tex_box := Player._load_tex("res://assets/attic/box_open.png")
 	spawn_chase_obstacle(Vector2(240.0, 264.0), tex_chair, Vector2(28.0, 14.0), true, 90.0, Color("#8f613f"), Vector2(26.0, 18.0))
-	spawn_chase_obstacle(Vector2(340.0, 194.0), tex_chair, Vector2(36.0, 26.0), false, 0.0, Color("#6e4931"), Vector2(36.0, 34.0))
+	spawn_chase_obstacle(Vector2(340.0, 198.0), tex_box, Vector2(36.0, 24.0), false, 0.0, Color("#6e4931"), Vector2(36.0, 32.0))
 	spawn_chase_obstacle(Vector2(420.0, 224.0), tex_chair, Vector2(28.0, 14.0), true, -40.0, Color("#8f613f"), Vector2(26.0, 18.0))
 
 
 func play_front_door_unlock_anim(duration: float = 0.6) -> void:
-	if _chase_back_door_node == null:
-		return
+	if _chase_key_turn_node != null and is_instance_valid(_chase_key_turn_node):
+		_chase_key_turn_node.queue_free()
+	var ktex := Player._load_tex("res://assets/items/golden_key.png")
+	_chase_key_turn_node = Node2D.new()
+	_chase_key_turn_node.position = Vector2(576.0, 92.0)
+	_chase_key_turn_node.z_as_relative = false
+	_chase_key_turn_node.z_index = 260
+	var spr := Sprite2D.new()
+	if ktex != null:
+		spr.texture = ktex
+	spr.scale = Vector2(0.55, 0.55)
+	_chase_key_turn_node.add_child(spr)
+	room_world.add_child(_chase_key_turn_node)
+
 	var tw := create_tween()
-	tw.tween_property(_chase_back_door_node, "modulate", Color(1.0, 0.92, 0.65), duration)
+	tw.tween_property(spr, "rotation", deg_to_rad(95.0), duration * 0.65).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(func() -> void:
+		_chase_lock_broken = true
+		if _chase_back_door_node != null:
+			_chase_back_door_node.queue_redraw()
+		if is_instance_valid(_chase_key_turn_node):
+			_chase_key_turn_node.queue_free()
+	)
 
 
 func play_escape_door_light_and_shake() -> void:
 	if _chase_escape_light_node == null and room_world != null:
 		_chase_escape_light_node = Node2D.new()
-		_chase_escape_light_node.position = BACK_DOOR_POS
-		_chase_escape_light_node.z_index = 235
+		_chase_escape_light_node.position = Vector2(576.0, 142.0)
+		_chase_escape_light_node.z_as_relative = false
+		_chase_escape_light_node.z_index = 140
 		_chase_escape_light_node.draw.connect(func() -> void:
-			_chase_escape_light_node.draw_circle(Vector2(-32.0, -20.0), 68.0, Color(1.0, 0.95, 0.72, 0.36))
+			var beam := PackedVector2Array([
+				Vector2(-20.0, 0.0),
+				Vector2(20.0, 0.0),
+				Vector2(44.0, 142.0),
+				Vector2(-108.0, 142.0),
+			])
+			_chase_escape_light_node.draw_colored_polygon(beam, Color(1.0, 0.95, 0.72, 0.42))
 		)
 		room_world.add_child(_chase_escape_light_node)
+	var tw := create_tween()
+	tw.tween_method(func(p: float) -> void:
+		_chase_unlock_pct = p
+		if _chase_back_door_node != null:
+			_chase_back_door_node.queue_redraw()
+	, 0.0, 1.0, 0.28)
 
 
 func _draw_backdrop(canvas: Node2D) -> void:
