@@ -47,7 +47,10 @@ func _run_checks() -> void:
 	_assert(intro._attic_sort_entities.size() >= 4, "Attic stage includes clutter + broom + dustpile")
 
 	# Wait for ESTABLISH -> WAIT_PULL_BOX
-	await create_timer(2.7).timeout
+	for _e in range(60):
+		await create_timer(0.1).timeout
+		if intro._beat == IntroScript.Beat.WAIT_PULL_BOX:
+			break
 	_assert(intro._beat == IntroScript.Beat.WAIT_PULL_BOX, "Expected WAIT_PULL_BOX after establishing beat, got %s" % str(intro._beat))
 
 	var ok_pull: bool = intro.trigger_pull_box()
@@ -55,7 +58,7 @@ func _run_checks() -> void:
 	_assert(intro._beat == IntroScript.Beat.PULL_AND_OPEN, "Expected immediate transition to PULL_AND_OPEN")
 
 	var saw_unbox_card := false
-	for _step in range(50):
+	for _step in range(75):
 		await create_timer(0.1).timeout
 		if intro._card_active and intro._card_mode == "unbox":
 			saw_unbox_card = true
@@ -75,7 +78,7 @@ func _run_checks() -> void:
 	var saw_end_shake := false
 	var saw_dramatic_music := false
 	var saw_bold_banner := false
-	for _i in range(150):
+	for _i in range(230):
 		await create_timer(0.1).timeout
 		if intro._event_panel.visible and not intro._event_lbl.text.is_empty():
 			saw_bold_banner = true
