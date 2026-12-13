@@ -51,24 +51,22 @@ func _run_checks() -> void:
 	var ok_pull: bool = intro.trigger_pull_box()
 	_assert(ok_pull, "trigger_pull_box() should succeed in WAIT_PULL_BOX")
 	_assert(intro._beat == IntroScript.Beat.PULL_AND_OPEN, "Expected immediate transition to PULL_AND_OPEN")
-	_assert(intro._pov_active and intro._pov_mode == "underbed", "Under-bed POV should open immediately on pull trigger")
 
-	# Confirm switch to unboxing POV then completion to WAIT_TILT_MINI
-	var saw_unbox := false
-	for _step in range(55):
+	var saw_unbox_card := false
+	for _step in range(50):
 		await create_timer(0.1).timeout
-		if intro._pov_active and intro._pov_mode == "unbox":
-			saw_unbox = true
+		if intro._card_active and intro._card_mode == "unbox":
+			saw_unbox_card = true
 		if intro._beat == IntroScript.Beat.WAIT_TILT_MINI:
 			break
 
-	_assert(saw_unbox, "Unboxing tabletop POV should play before WAIT_TILT_MINI")
+	_assert(saw_unbox_card, "Pokemon Key-Item unboxing card should show before WAIT_TILT_MINI")
 	_assert(intro._beat == IntroScript.Beat.WAIT_TILT_MINI, "Expected WAIT_TILT_MINI after unboxing sequence, got %s" % str(intro._beat))
-	_assert(not intro._pov_active and intro._mini_node.visible, "Glass miniature should sit visibly on pedestal in WAIT_TILT_MINI")
+	_assert(not intro._card_active and intro._mini_node.visible, "Glass miniature should sit visibly on pedestal in WAIT_TILT_MINI")
 
 	var ok_tilt: bool = intro.trigger_tilt_miniature()
 	_assert(ok_tilt, "trigger_tilt_miniature() should succeed in WAIT_TILT_MINI")
-	_assert(intro._pov_active and intro._pov_mode == "tilt", "Close-up miniature tilt POV should activate")
+	_assert(intro._card_active and intro._card_mode == "tilt", "Miniature inspect card should activate on tilt trigger")
 
 	var saw_world_tilt := false
 	var saw_attic := false
@@ -90,7 +88,6 @@ func _run_checks() -> void:
 		_assert(gs.story_step == 0, "GameState.story_step should be 0 on intro finish")
 		_assert(gs.current_room == "attic", "GameState.current_room should be attic on intro finish")
 
-	# Also test fast-skip path on a second instance
 	var intro2: Node2D = packed.instantiate()
 	intro2._skip_to_room_on_finish = false
 	root.add_child(intro2)

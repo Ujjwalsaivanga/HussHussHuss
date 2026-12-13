@@ -20,13 +20,11 @@ const CENTER := Vector2(320.0, 180.0)
 const SKIP_HOLD_SEC := 0.85
 
 # Beat durations
-const T_ESTABLISH := 2.40
-const T_POV_UNDERBED := 1.75
-const T_POV_UNBOX := 2.00
-const T_PULL_AND_OPEN := T_POV_UNDERBED + T_POV_UNBOX
-const T_MINI_SELF_TILT := 2.70
-const T_WORLD_TILT := 2.10
-const T_FLOOR_SPLIT := 1.45
+const T_ESTABLISH := 2.45
+const T_PULL_AND_OPEN := 3.55
+const T_MINI_SELF_TILT := 2.55
+const T_WORLD_TILT := 2.05
+const T_FLOOR_SPLIT := 1.40
 const T_FALLING := 1.65
 const T_ATTIC_LANDING := 1.95
 const T_ATTIC_REVEAL := 2.85
@@ -58,6 +56,7 @@ var _open_box_prop: Node2D
 
 var _box_node: Node2D
 var _box_sprite: Sprite2D
+var _box_shadow: Sprite2D
 var _box_mat: ShaderMaterial
 var _mini_node: Node2D
 var _mini_sprite: Sprite2D
@@ -68,7 +67,20 @@ var _girl_sprite: Sprite2D
 var _cat_node: Node2D
 var _cat_sprite: Sprite2D
 
-# Act 4 Attic stage (mirrors Attic.gd + AtticClutter.gd + upside-down flip)
+# Overworld Pokemon-style pixel emote bubbles ("!", "?", "!!", "...")
+var _girl_emote_node: Node2D
+var _cat_emote_node: Node2D
+var _girl_emote: String = ""
+var _girl_emote_t: float = 0.0
+var _cat_emote: String = ""
+var _cat_emote_t: float = 0.0
+var _establish_spotted: bool = false
+var _girl_walking: bool = false
+var _cat_walking: bool = false
+var _walk_dust_puffs: Array[Dictionary] = []
+var _walk_dust_fx: Node2D
+
+# Act 4 Attic stage (mirrors Attic.gd + AtticClutter.gd + RoomBase upside-down flip)
 var _attic_pivot: Node2D
 var _attic_world: Node2D
 var _attic_backdrop: Node2D
@@ -78,26 +90,41 @@ var _attic_sort_entities: Array[Node2D] = []
 var _attic_fx: Node2D
 var _dust_puffs: Array[Dictionary] = []
 
-# Close-up POV cinematic layer (Under-bed reach, Unboxing, Miniature self-tilt)
-var _pov_layer: CanvasLayer
-var _pov_canvas: Node2D
-var _pov_active: bool = false
-var _pov_mode: String = "" # "underbed", "unbox", "tilt"
-var _pov_t: float = 0.0
-var _pov_flash: float = 0.0
-var _pov_box_open_sfx_done: bool = false
-var _pov_mini_lift_sfx_done: bool = false
-var _pov_tilt_sfx_done: bool = false
+# Old-Pokemon Key-Item / Inspect Modal Card (pure pixel sprites at crisp integer scale)
+var _card_layer: CanvasLayer
+var _card_dimmer: ColorRect
+var _card_panel: PanelContainer
+var _card_style: StyleBoxFlat
+var _card_title: Label
+var _card_canvas: Control
+var _card_active: bool = false
+var _card_mode: String = "" # "unbox" | "tilt"
+var _card_t: float = 0.0
+var _card_flash: float = 0.0
+var _card_box_open_sfx_done: bool = false
+var _card_mini_lift_sfx_done: bool = false
+var _card_tilt_sfx_done: bool = false
 
-# Lighting, Camera & UI
+# Lighting, Camera & Classic RPG HUD
 var _modulate: CanvasModulate
 var _cam: Camera2D
 var _hud: CanvasLayer
-var _fade_rect: ColorRect
+var _wipe_fx: Control
+var _wipe_open_p: float = 0.0
+var _shutter_close_p: float = 0.0
+var _fade_alpha: float = 1.0
 var _title_lbl: Label
-var _sub_panel: PanelContainer
-var _sub_speaker: Label
-var _sub_text: Label
+
+var _dlg_panel: PanelContainer
+var _dlg_portrait: TextureRect
+var _dlg_speaker_bg: ColorRect
+var _dlg_speaker_lbl: Label
+var _dlg_text_lbl: Label
+var _dlg_cursor: Label
+var _dlg_full_text: String = ""
+var _dlg_chars_shown: float = 0.0
+
+var _prompt_pill: PanelContainer
 var _prompt_lbl: Label
 var _skip_btn: Button
 var _skip_ring: Control
@@ -120,7 +147,7 @@ func _ready() -> void:
 	_build_bedroom_stage()
 	_build_attic_stage()
 	_build_characters()
-	_build_pov_layer()
+	_build_pokemon_item_card()
 	_build_camera_and_lighting()
 	_build_hud()
 
@@ -153,6 +180,7 @@ func _load_assets() -> void:
 		"broom": "res://assets/attic/broom_0.png",
 		"dust_pile": "res://assets/attic/dust_pile.png",
 		"box_open": "res://assets/attic/box_open.png",
+		"box_stack": "res://assets/attic/box_stack.png",
 	}
 	for k in paths.keys():
 		var t := Player._load_tex(String(paths[k]))
@@ -161,9 +189,10 @@ func _load_assets() -> void:
 		_tex[k] = t
 
 	_tex["pedestal"] = _make_pedestal_tex()
-	_tex["box_closed_px"] = _make_cardboard_box_tex(false)
-	_tex["box_open_px"] = _make_cardboard_box_tex(true)
+	_tex["box_closed"] = _extract_top_cardboard_box()
+	_tex["box_open_padded"] = _make_padded_tex(_tex.get("box_open"), 3)
 	_tex["mini_glass_cube"] = _make_miniature_glass_tex()
+	_tex["girl_portrait"] = _crop_portrait(_tex.get("girl"), Rect2i(1, 1, 29, 29))
 
 
 func _make_padded_tex(tex: Texture2D, pad: int = 3) -> Texture2D:
@@ -175,6 +204,44 @@ func _make_padded_tex(tex: Texture2D, pad: int = 3) -> Texture2D:
 	var padded := Image.create(src.get_width() + pad * 2, src.get_height() + pad * 2, false, Image.FORMAT_RGBA8)
 	padded.blit_rect(src, Rect2i(0, 0, src.get_width(), src.get_height()), Vector2i(pad, pad))
 	return ImageTexture.create_from_image(padded)
+
+
+func _crop_portrait(tex: Texture2D, region: Rect2i) -> Texture2D:
+	if tex == null:
+		return null
+	var src := tex.get_image()
+	if src == null or src.is_empty():
+		return tex
+	var w := mini(region.size.x, src.get_width() - region.position.x)
+	var h := mini(region.size.y, src.get_height() - region.position.y)
+	if w <= 0 or h <= 0:
+		return tex
+	var out := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	out.blit_rect(src, Rect2i(region.position, Vector2i(w, h)), Vector2i.ZERO)
+	return ImageTexture.create_from_image(out)
+
+
+func _extract_top_cardboard_box() -> Texture2D:
+	# Cleanly extracts the top hand-drawn taped cardboard box from assets/attic/box_stack.png
+	var stack_tex: Texture2D = _tex.get("box_stack", null)
+	if stack_tex == null:
+		return _make_padded_tex(_tex.get("box_open"), 3)
+	var src := stack_tex.get_image()
+	if src == null or src.is_empty() or src.get_width() < 42 or src.get_height() < 28:
+		return _make_padded_tex(stack_tex, 2)
+	var out := Image.create(32, 28, false, Image.FORMAT_RGBA8)
+	var border := Color("#2e1b0f")
+	for x in range(9, 40):
+		var max_y: int
+		if x <= 22:
+			max_y = int(roundf(19.6 + 0.54 * float(x - 9)))
+		else:
+			max_y = int(roundf(26.6 - 0.53 * float(x - 22)))
+		for y in range(0, mini(max_y + 1, 28)):
+			var px := src.get_pixel(x, y)
+			if px.a > 0.1:
+				out.set_pixel(x - 8, y, border if y == max_y else px)
+	return _make_padded_tex(ImageTexture.create_from_image(out), 2)
 
 
 func _make_pedestal_tex() -> Texture2D:
@@ -190,60 +257,7 @@ func _make_pedestal_tex() -> Texture2D:
 	return ImageTexture.create_from_image(crop)
 
 
-func _make_cardboard_box_tex(opened: bool) -> Texture2D:
-	var w := 34 if opened else 30
-	var h := 26 if opened else 20
-	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
-	var border := Color("#2e1b0f")
-	var cb_top := Color("#d49a60")
-	var cb_front := Color("#b87b43")
-	var cb_side := Color("#915b2e")
-	var cb_inner := Color("#422614")
-	var tape := Color("#e8dab5")
-	var dust := Color(0.84, 0.83, 0.80, 0.72)
-
-	if not opened:
-		# Closed taped dusty cardboard box
-		_img_rect(img, 3, 4, 24, 15, border)
-		_img_rect(img, 4, 5, 16, 5, cb_top)
-		_img_rect(img, 4, 10, 16, 8, cb_front)
-		_img_rect(img, 20, 5, 6, 13, cb_side)
-		_img_rect(img, 4, 9, 22, 1, border)
-		_img_rect(img, 20, 5, 1, 13, border)
-		# Packing tape across lid seam
-		_img_rect(img, 10, 5, 5, 8, tape)
-		_img_rect(img, 10, 12, 5, 1, Color("#bdae86"))
-		# Dusty corners & faded label
-		_img_rect(img, 6, 12, 5, 3, Color("#e4dcc9"))
-		img.set_pixel(5, 6, dust)
-		img.set_pixel(6, 5, dust)
-		img.set_pixel(23, 7, dust)
-	else:
-		# Opened cardboard box with spread flaps
-		_img_rect(img, 5, 8, 24, 16, border)
-		_img_rect(img, 6, 9, 22, 5, cb_inner)
-		_img_rect(img, 6, 14, 16, 9, cb_front)
-		_img_rect(img, 22, 14, 6, 9, cb_side)
-		# Left & right open flaps
-		_img_rect(img, 1, 5, 6, 7, border)
-		_img_rect(img, 2, 6, 4, 5, cb_top)
-		_img_rect(img, 27, 5, 6, 7, border)
-		_img_rect(img, 28, 6, 4, 5, cb_top)
-		# Front bent-down flap
-		_img_rect(img, 7, 13, 14, 4, cb_top)
-		_img_rect(img, 7, 17, 14, 1, border)
-
-	return _make_padded_tex(ImageTexture.create_from_image(img), 2)
-
-
-func _img_rect(img: Image, x: int, y: int, w: int, h: int, col: Color) -> void:
-	for py in range(maxi(0, y), mini(img.get_height(), y + h)):
-		for px in range(maxi(0, x), mini(img.get_width(), x + w)):
-			img.set_pixel(px, py, col)
-
-
 func _make_miniature_glass_tex() -> Texture2D:
-	# Top glass showcase section of miniature_showcase.png with subtle cyan outline padding
 	var full: Texture2D = _tex.get("showcase", null)
 	if full == null:
 		return Player._create_placeholder_tex(46, 44, Color("#8ec7e6"))
@@ -318,6 +332,11 @@ func _build_bedroom_stage() -> void:
 	_floor_crack_fx.draw.connect(_draw_floor_crack)
 	_bedroom_world.add_child(_floor_crack_fx)
 
+	_walk_dust_fx = Node2D.new()
+	_walk_dust_fx.z_index = 270
+	_walk_dust_fx.draw.connect(_draw_walk_dust)
+	_bedroom_world.add_child(_walk_dust_fx)
+
 	_bedroom_ysort = Node2D.new()
 	_bedroom_ysort.name = "YSortLayer"
 	_bedroom_ysort.z_index = 0
@@ -329,7 +348,6 @@ func _build_bedroom_stage() -> void:
 	_bedroom_world.add_child(_sunlight_layer)
 
 	# Exact floor furniture matching Bedroom.gd & RoomBase.gd ROOM_FURNITURE_DB:
-	# bed (192, 216), drawer_unit (276, 166) + table_lamp (0, -48), wooden pedestal at (346, 188), dresser (562, 176)
 	_bed_node = _make_room_prop("Bed", _tex.get("bed"), Vector2(192.0, 216.0), Vector2(103.0, 128.0))
 	_table_node = _make_room_prop("Nightstand", _tex.get("drawer"), Vector2(276.0, 166.0), Vector2(43.0, 50.0))
 	var lamp_spr := Sprite2D.new()
@@ -342,40 +360,42 @@ func _build_bedroom_stage() -> void:
 	_pedestal_node = _make_room_prop("WoodenTable", _tex.get("pedestal"), Vector2(346.0, 188.0), Vector2(62.0, 34.0))
 	_dresser_node = _make_room_prop("Dresser", _tex.get("dresser"), Vector2(562.0, 176.0), Vector2(119.0, 70.0))
 
-	# Dusty cardboard box peeking clearly out under the right corner of bed (pos bottom-center)
+	# Hand-drawn dusty cardboard box peeking from under the right edge of bed
 	_box_node = Node2D.new()
 	_box_node.name = "DustyBox"
-	_box_node.position = Vector2(236.0, 222.0)
-	var bshad := Sprite2D.new()
-	bshad.texture = Player._create_oval_shadow_tex(26, 8, 0.28)
-	_box_node.add_child(bshad)
+	_box_node.position = Vector2(236.0, 220.0)
+	_box_shadow = Sprite2D.new()
+	_box_shadow.texture = Player._create_oval_shadow_tex(28, 8, 0.28)
+	_box_node.add_child(_box_shadow)
 	_box_mat = _make_outline_mat(Color("#ffe070"))
 	_box_sprite = Sprite2D.new()
-	_box_sprite.texture = _tex.get("box_closed_px")
-	_box_sprite.position = Vector2(0.0, -8.0)
+	_box_sprite.texture = _tex.get("box_closed")
+	_box_sprite.position = Vector2(0.0, -10.0)
+	_box_sprite.scale = Vector2(0.86, 0.86)
 	_box_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_box_sprite.material = _box_mat
 	_box_node.add_child(_box_sprite)
 	_bedroom_ysort.add_child(_box_node)
 	_bedroom_sort_entities.append(_box_node)
 
-	# Open cardboard box prop beside pedestal (shown after unboxing in Bedroom)
+	# Opened cardboard box resting beside the wooden pedestal once opened
 	_open_box_prop = Node2D.new()
 	_open_box_prop.name = "OpenedBoxBesideTable"
-	_open_box_prop.position = Vector2(382.0, 194.0)
+	_open_box_prop.position = Vector2(386.0, 194.0)
 	_open_box_prop.visible = false
 	var ob_shad := Sprite2D.new()
 	ob_shad.texture = Player._create_oval_shadow_tex(28, 8, 0.24)
 	_open_box_prop.add_child(ob_shad)
 	var ob_spr := Sprite2D.new()
-	ob_spr.texture = _tex.get("box_open_px")
-	ob_spr.position = Vector2(0.0, -10.0)
+	ob_spr.texture = _tex.get("box_open_padded")
+	ob_spr.position = Vector2(0.0, -12.0)
+	ob_spr.scale = Vector2(0.68, 0.68)
 	ob_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_open_box_prop.add_child(ob_spr)
 	_bedroom_ysort.add_child(_open_box_prop)
 	_bedroom_sort_entities.append(_open_box_prop)
 
-	# Glass miniature on the wooden pedestal (revealed after unboxing POV -> matches miniature_showcase position)
+	# Glass miniature seated cleanly atop the (346, 188) wooden pedestal (matches miniature_showcase.png)
 	_mini_node = Node2D.new()
 	_mini_node.name = "GlassMiniature"
 	_mini_node.position = Vector2(346.0, 189.0)
@@ -390,16 +410,15 @@ func _build_bedroom_stage() -> void:
 	_bedroom_ysort.add_child(_mini_node)
 	_bedroom_sort_entities.append(_mini_node)
 
-	# Loose sliding books & pillows on bedroom floor (slide during Beat.WORLD_TILT)
 	_sliding_props_layer = Node2D.new()
 	_sliding_props_layer.z_index = 260
 	_sliding_props_layer.draw.connect(_draw_sliding_props)
 	_bedroom_world.add_child(_sliding_props_layer)
 	_sliding_props = [
-		{"pos": Vector2(142.0, 246.0), "size": Vector2(18.0, 10.0), "col": Color("#e8dcc2"), "vx": 0.0},
-		{"pos": Vector2(418.0, 212.0), "size": Vector2(14.0, 8.0), "col": Color("#9c4f43"), "vx": 0.0},
-		{"pos": Vector2(446.0, 230.0), "size": Vector2(12.0, 7.0), "col": Color("#4a6b8c"), "vx": 0.0},
-		{"pos": Vector2(286.0, 268.0), "size": Vector2(16.0, 9.0), "col": Color("#6d8f5e"), "vx": 0.0},
+		{"pos": Vector2(142.0, 246.0), "size": Vector2(16.0, 9.0), "col": Color("#e8dcc2"), "vx": 0.0},
+		{"pos": Vector2(418.0, 212.0), "size": Vector2(13.0, 7.0), "col": Color("#9c4f43"), "vx": 0.0},
+		{"pos": Vector2(446.0, 230.0), "size": Vector2(11.0, 7.0), "col": Color("#4a6b8c"), "vx": 0.0},
+		{"pos": Vector2(286.0, 268.0), "size": Vector2(15.0, 8.0), "col": Color("#6d8f5e"), "vx": 0.0},
 	]
 
 
@@ -422,7 +441,7 @@ func _make_room_prop(pname: String, tex: Texture2D, bottom_pos: Vector2, fallbac
 
 
 func _build_attic_stage() -> void:
-	# Matches Attic.gd + AtticClutter.gd + RoomBase.gd exact layout and upright -> upside-down flip
+	# Exact Attic.gd + AtticClutter.gd layout + Distortion-World flip into Attic.tscn
 	_attic_pivot = Node2D.new()
 	_attic_pivot.name = "AtticRevealStage"
 	_attic_pivot.position = CENTER
@@ -446,7 +465,6 @@ func _build_attic_stage() -> void:
 	_attic_wall_decor.z_index = -5
 	_attic_world.add_child(_attic_wall_decor)
 
-	# Wall holder at HOLDER_POS = Vector2(64.0, 96.0)
 	var holder := Sprite2D.new()
 	holder.name = "WallHolderSprite"
 	holder.texture = _tex.get("holder")
@@ -454,7 +472,6 @@ func _build_attic_stage() -> void:
 	holder.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_attic_wall_decor.add_child(holder)
 
-	# Exact 4 corner cobwebs matching Attic.gd
 	for web_spec in [
 		{"tex": "cobweb_0", "pos": Vector2(22.0, 24.0), "flip_x": false},
 		{"tex": "cobweb_1", "pos": Vector2(566.0, 24.0), "flip_x": true},
@@ -478,7 +495,6 @@ func _build_attic_stage() -> void:
 	_attic_ysort.z_index = 0
 	_attic_world.add_child(_attic_ysort)
 
-	# WorldBroom at BROOM_POS = Vector2(566.0, 212.0)
 	var broom_node := Node2D.new()
 	broom_node.name = "WorldBroom"
 	broom_node.position = Vector2(566.0, 212.0)
@@ -493,7 +509,6 @@ func _build_attic_stage() -> void:
 	_attic_ysort.add_child(broom_node)
 	_attic_sort_entities.append(broom_node)
 
-	# DustHeap at DUST_POS = Vector2(246.0, 212.0) scaled to target_w = 64.0
 	var dust_node := Node2D.new()
 	dust_node.name = "DustHeap"
 	dust_node.position = Vector2(246.0, 212.0)
@@ -512,7 +527,6 @@ func _build_attic_stage() -> void:
 	_attic_ysort.add_child(dust_node)
 	_attic_sort_entities.append(dust_node)
 
-	# Exact deterministic AtticClutter matching Attic.gd
 	var clutter := AtticClutter.new()
 	var reserved: Array[Vector2] = [Vector2(566.0, 212.0), Vector2(64.0, 152.0), Vector2(246.0, 212.0)]
 	clutter.generate(_attic_ysort, _attic_wall_decor, Vector2(438.0, 198.0), Vector2(500.0, 176.0), reserved)
@@ -529,7 +543,7 @@ func _build_attic_stage() -> void:
 func _build_characters() -> void:
 	_girl_node = Node2D.new()
 	_girl_node.name = "GirlActor"
-	_girl_node.position = Vector2(276.0, 224.0)
+	_girl_node.position = Vector2(332.0, 216.0)
 	var gshad := Sprite2D.new()
 	gshad.texture = Player._create_oval_shadow_tex(22, 9, 0.34)
 	_girl_node.add_child(gshad)
@@ -538,12 +552,20 @@ func _build_characters() -> void:
 	_girl_sprite.position = Vector2(0.0, -38.0)
 	_girl_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_girl_node.add_child(_girl_sprite)
+
+	_girl_emote_node = Node2D.new()
+	_girl_emote_node.position = Vector2(0.0, -88.0)
+	_girl_emote_node.z_index = 400
+	_girl_emote_node.visible = false
+	_girl_emote_node.draw.connect(_draw_emote_bubble.bind(_girl_emote_node, true))
+	_girl_node.add_child(_girl_emote_node)
+
 	_bedroom_ysort.add_child(_girl_node)
 	_bedroom_sort_entities.append(_girl_node)
 
 	_cat_node = Node2D.new()
 	_cat_node.name = "CatActor"
-	_cat_node.position = Vector2(308.0, 232.0)
+	_cat_node.position = Vector2(364.0, 222.0)
 	var cshad := Sprite2D.new()
 	cshad.texture = Player._create_oval_shadow_tex(20, 7, 0.28)
 	_cat_node.add_child(cshad)
@@ -552,22 +574,70 @@ func _build_characters() -> void:
 	_cat_sprite.position = Vector2(0.0, -15.0)
 	_cat_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_cat_node.add_child(_cat_sprite)
+
+	_cat_emote_node = Node2D.new()
+	_cat_emote_node.position = Vector2(0.0, -40.0)
+	_cat_emote_node.z_index = 400
+	_cat_emote_node.visible = false
+	_cat_emote_node.draw.connect(_draw_emote_bubble.bind(_cat_emote_node, false))
+	_cat_node.add_child(_cat_emote_node)
+
 	_bedroom_ysort.add_child(_cat_node)
 	_bedroom_sort_entities.append(_cat_node)
 
 
-func _build_pov_layer() -> void:
-	_pov_layer = CanvasLayer.new()
-	_pov_layer.name = "POVLayer"
-	_pov_layer.layer = 10
-	add_child(_pov_layer)
+func _build_pokemon_item_card() -> void:
+	# Classic FireRed/Emerald Key-Item showcase window using ONLY real game pixel sprites
+	_card_layer = CanvasLayer.new()
+	_card_layer.name = "PokemonItemCardLayer"
+	_card_layer.layer = 12
+	add_child(_card_layer)
 
-	_pov_canvas = Node2D.new()
-	_pov_canvas.name = "POVCanvas"
-	_pov_canvas.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_pov_canvas.visible = false
-	_pov_canvas.draw.connect(_draw_pov)
-	_pov_layer.add_child(_pov_canvas)
+	_card_dimmer = ColorRect.new()
+	_card_dimmer.position = Vector2.ZERO
+	_card_dimmer.size = SCREEN_SIZE
+	_card_dimmer.color = Color(0.04, 0.03, 0.08, 0.0)
+	_card_dimmer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card_dimmer.visible = false
+	_card_layer.add_child(_card_dimmer)
+
+	_card_panel = PanelContainer.new()
+	_card_panel.size = Vector2(246.0, 144.0)
+	_card_panel.position = Vector2((640.0 - 246.0) * 0.5, 92.0)
+	_card_panel.pivot_offset = Vector2(123.0, 72.0)
+	_card_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_card_panel.visible = false
+
+	_card_style = StyleBoxFlat.new()
+	_card_style.bg_color = Color("#faf6eb")
+	_card_style.border_color = Color("#2b2d38")
+	_card_style.set_border_width_all(3)
+	_card_style.set_corner_radius_all(6)
+	_card_panel.add_theme_stylebox_override("panel", _card_style)
+	_card_layer.add_child(_card_panel)
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 8)
+	margin.add_theme_constant_override("margin_right", 8)
+	margin.add_theme_constant_override("margin_top", 6)
+	margin.add_theme_constant_override("margin_bottom", 6)
+	_card_panel.add_child(margin)
+
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	margin.add_child(v)
+
+	_card_title = Label.new()
+	_card_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_card_title.add_theme_font_size_override("font_size", 9)
+	_card_title.add_theme_color_override("font_color", Color("#3a2b1d"))
+	v.add_child(_card_title)
+
+	_card_canvas = Control.new()
+	_card_canvas.custom_minimum_size = Vector2(224.0, 108.0)
+	_card_canvas.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_card_canvas.draw.connect(_draw_item_card)
+	v.add_child(_card_canvas)
 
 
 func _build_camera_and_lighting() -> void:
@@ -587,57 +657,122 @@ func _build_hud() -> void:
 	_hud.layer = 20
 	add_child(_hud)
 
-	_fade_rect = ColorRect.new()
-	_fade_rect.position = Vector2.ZERO
-	_fade_rect.size = SCREEN_SIZE
-	_fade_rect.color = Color(0.03, 0.02, 0.05, 1.0)
-	_fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud.add_child(_fade_rect)
+	_wipe_fx = Control.new()
+	_wipe_fx.position = Vector2.ZERO
+	_wipe_fx.size = SCREEN_SIZE
+	_wipe_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wipe_fx.draw.connect(_draw_screen_wipes)
+	_hud.add_child(_wipe_fx)
 
 	_title_lbl = Label.new()
-	_title_lbl.position = Vector2(80.0, 28.0)
-	_title_lbl.size = Vector2(480.0, 24.0)
+	_title_lbl.position = Vector2(80.0, 22.0)
+	_title_lbl.size = Vector2(480.0, 22.0)
 	_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_lbl.add_theme_font_size_override("font_size", 14)
+	_title_lbl.add_theme_font_size_override("font_size", 13)
 	_title_lbl.add_theme_color_override("font_color", Color("#ffe4a8"))
+	_title_lbl.add_theme_color_override("font_shadow_color", Color(0.05, 0.03, 0.08, 0.9))
+	_title_lbl.add_theme_constant_override("shadow_offset_x", 2)
+	_title_lbl.add_theme_constant_override("shadow_offset_y", 2)
 	_title_lbl.text = "THE BUTTERFLY EFFECT"
 	_hud.add_child(_title_lbl)
 
-	_sub_panel = PanelContainer.new()
-	_sub_panel.position = Vector2(72.0, 288.0)
-	_sub_panel.size = Vector2(496.0, 48.0)
-	_sub_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var st := StyleBoxFlat.new()
-	st.bg_color = Color(0.06, 0.05, 0.10, 0.88)
-	st.border_color = Color(0.70, 0.54, 0.36, 0.90)
-	st.set_border_width_all(2)
-	st.set_corner_radius_all(6)
-	_sub_panel.add_theme_stylebox_override("panel", st)
-	_hud.add_child(_sub_panel)
-
-	var sv := VBoxContainer.new()
-	sv.add_theme_constant_override("separation", 2)
-	_sub_panel.add_child(sv)
-
-	_sub_speaker = Label.new()
-	_sub_speaker.add_theme_font_size_override("font_size", 8)
-	_sub_speaker.add_theme_color_override("font_color", Color("#ffd67e"))
-	sv.add_child(_sub_speaker)
-
-	_sub_text = Label.new()
-	_sub_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_sub_text.add_theme_font_size_override("font_size", 9)
-	_sub_text.add_theme_color_override("font_color", Color(0.96, 0.94, 0.90))
-	sv.add_child(_sub_text)
+	# Prompt pill cleanly above the Pokemon dialogue window
+	_prompt_pill = PanelContainer.new()
+	_prompt_pill.position = Vector2(132.0, 248.0)
+	_prompt_pill.size = Vector2(376.0, 22.0)
+	_prompt_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_prompt_pill.visible = false
+	var ps := StyleBoxFlat.new()
+	ps.bg_color = Color(0.11, 0.13, 0.20, 0.94)
+	ps.border_color = Color("#ffd966")
+	ps.set_border_width_all(2)
+	ps.set_corner_radius_all(4)
+	_prompt_pill.add_theme_stylebox_override("panel", ps)
+	_hud.add_child(_prompt_pill)
 
 	_prompt_lbl = Label.new()
-	_prompt_lbl.position = Vector2(80.0, 264.0)
-	_prompt_lbl.size = Vector2(480.0, 18.0)
 	_prompt_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_prompt_lbl.add_theme_font_size_override("font_size", 10)
+	_prompt_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_prompt_lbl.add_theme_font_size_override("font_size", 9)
 	_prompt_lbl.add_theme_color_override("font_color", Color("#ffe87d"))
-	_prompt_lbl.visible = false
-	_hud.add_child(_prompt_lbl)
+	_prompt_pill.add_child(_prompt_lbl)
+
+	# Classic Pokemon GBA/DS bottom RPG Dialogue Box with Girl/Cat pixel portrait
+	_dlg_panel = PanelContainer.new()
+	_dlg_panel.position = Vector2(28.0, 276.0)
+	_dlg_panel.size = Vector2(584.0, 68.0)
+	_dlg_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dlg_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var ds := StyleBoxFlat.new()
+	ds.bg_color = Color("#faf6eb")
+	ds.border_color = Color("#2c2838")
+	ds.set_border_width_all(3)
+	ds.set_corner_radius_all(6)
+	ds.content_margin_left = 10
+	ds.content_margin_right = 10
+	ds.content_margin_top = 6
+	ds.content_margin_bottom = 6
+	_dlg_panel.add_theme_stylebox_override("panel", ds)
+	_hud.add_child(_dlg_panel)
+
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 10)
+	_dlg_panel.add_child(hbox)
+
+	var port_frame := PanelContainer.new()
+	port_frame.custom_minimum_size = Vector2(50.0, 50.0)
+	var pfs := StyleBoxFlat.new()
+	pfs.bg_color = Color("#ebe2cd")
+	pfs.border_color = Color("#4a6482")
+	pfs.set_border_width_all(2)
+	pfs.set_corner_radius_all(4)
+	port_frame.add_theme_stylebox_override("panel", pfs)
+	hbox.add_child(port_frame)
+
+	_dlg_portrait = TextureRect.new()
+	_dlg_portrait.texture = _tex.get("girl_portrait")
+	_dlg_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_dlg_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	port_frame.add_child(_dlg_portrait)
+
+	var text_col := VBoxContainer.new()
+	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_col.add_theme_constant_override("separation", 3)
+	hbox.add_child(text_col)
+
+	var header := HBoxContainer.new()
+	text_col.add_child(header)
+
+	_dlg_speaker_bg = ColorRect.new()
+	_dlg_speaker_bg.custom_minimum_size = Vector2(54.0, 14.0)
+	_dlg_speaker_bg.color = Color("#c84d3b")
+	header.add_child(_dlg_speaker_bg)
+
+	_dlg_speaker_lbl = Label.new()
+	_dlg_speaker_lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_dlg_speaker_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_dlg_speaker_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_dlg_speaker_lbl.add_theme_font_size_override("font_size", 8)
+	_dlg_speaker_lbl.add_theme_color_override("font_color", Color.WHITE)
+	_dlg_speaker_bg.add_child(_dlg_speaker_lbl)
+
+	var bottom_row := HBoxContainer.new()
+	bottom_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	text_col.add_child(bottom_row)
+
+	_dlg_text_lbl = Label.new()
+	_dlg_text_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_dlg_text_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_dlg_text_lbl.add_theme_font_size_override("font_size", 10)
+	_dlg_text_lbl.add_theme_color_override("font_color", Color("#282430"))
+	bottom_row.add_child(_dlg_text_lbl)
+
+	_dlg_cursor = Label.new()
+	_dlg_cursor.text = "v"
+	_dlg_cursor.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_dlg_cursor.add_theme_font_size_override("font_size", 9)
+	_dlg_cursor.add_theme_color_override("font_color", Color("#d64538"))
+	bottom_row.add_child(_dlg_cursor)
 
 	_skip_btn = Button.new()
 	_skip_btn.position = Vector2(536.0, 8.0)
@@ -655,90 +790,148 @@ func _build_hud() -> void:
 	_hud.add_child(_skip_ring)
 
 
-func _set_subtitle(speaker: String, text: String) -> void:
+func _say(speaker: String, text: String) -> void:
 	if text.is_empty():
-		_sub_panel.visible = false
+		_dlg_panel.visible = false
 		return
-	_sub_panel.visible = true
-	_sub_speaker.text = speaker
-	_sub_text.text = text
+	_dlg_panel.visible = true
+	_dlg_speaker_lbl.text = speaker.to_upper()
+	_dlg_speaker_bg.color = Color("#c84d3b") if speaker == "Girl" else Color("#3c648e")
+	if speaker == "Cat":
+		_dlg_portrait.texture = _tex.get("cat")
+	else:
+		_dlg_portrait.texture = _tex.get("girl_portrait")
+	_dlg_full_text = text
+	_dlg_chars_shown = 0.0
+	_dlg_text_lbl.text = ""
 
 
-func _set_pov(active: bool, mode: String = "") -> void:
-	_pov_active = active
-	_pov_mode = mode
-	_pov_t = 0.0
-	_pov_flash = 0.55 if active else 0.0
-	_pov_canvas.visible = active
-	if active:
-		_pov_canvas.queue_redraw()
+func _show_emote(target: String, sym: String, duration: float = 0.9) -> void:
+	if target == "girl":
+		_girl_emote = sym
+		_girl_emote_t = duration
+		_girl_emote_node.visible = true
+		_girl_emote_node.scale = Vector2(0.4, 0.4)
+		create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).tween_property(_girl_emote_node, "scale", Vector2.ONE, 0.20)
+		_girl_emote_node.queue_redraw()
+	else:
+		_cat_emote = sym
+		_cat_emote_t = duration
+		_cat_emote_node.visible = true
+		_cat_emote_node.scale = Vector2(0.4, 0.4)
+		create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).tween_property(_cat_emote_node, "scale", Vector2.ONE, 0.20)
+		_cat_emote_node.queue_redraw()
+
+
+func _open_item_card(mode: String, title: String) -> void:
+	_card_active = true
+	_card_mode = mode
+	_card_t = 0.0
+	_card_flash = 0.0
+	_card_title.text = title
+	if mode == "unbox":
+		_card_style.bg_color = Color("#faf6eb")
+		_card_style.border_color = Color("#2b2d38")
+		_card_title.add_theme_color_override("font_color", Color("#3a2b1d"))
+	else:
+		_card_style.bg_color = Color("#f6f2e8")
+		_card_style.border_color = Color("#34506b")
+		_card_title.add_theme_color_override("font_color", Color("#1e2d42"))
+	_card_dimmer.visible = true
+	_card_dimmer.color.a = 0.52
+	_card_panel.visible = true
+	_card_panel.scale = Vector2(0.75, 0.75)
+	_card_panel.modulate.a = 0.0
+	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_card_panel, "scale", Vector2.ONE, 0.24)
+	tw.tween_property(_card_panel, "modulate:a", 1.0, 0.18)
+	_card_canvas.queue_redraw()
+
+
+func _close_item_card() -> void:
+	_card_active = false
+	_card_mode = ""
+	_card_dimmer.visible = false
+	_card_panel.visible = false
 
 
 func _enter_beat(new_beat: int) -> void:
 	_beat = new_beat
 	_beat_t = 0.0
-	_prompt_lbl.visible = false
+	_prompt_pill.visible = false
 	_box_mat.set_shader_parameter("outline_alpha", 0.0)
 	_mini_mat.set_shader_parameter("outline_alpha", 0.0)
 
 	match _beat:
 		Beat.ESTABLISH:
-			_set_pov(false)
-			_cam_zoom_target = 1.04
-			_cam_target_pos = Vector2(304.0, 178.0)
-			_set_subtitle("Girl", "A quiet afternoon in my room... Wait, what's that dusty box under the bed?")
-			var fade_in := create_tween()
-			fade_in.tween_property(_fade_rect, "color:a", 0.0, 0.75)
+			_close_item_card()
+			_establish_spotted = false
+			_cam_zoom_target = 1.02
+			_cam_target_pos = Vector2(316.0, 180.0)
+			_say("Girl", "A quiet afternoon in my room... Wait, what's that box peeking under the bed?")
+			var open_tw := create_tween()
+			open_tw.tween_method(func(v: float) -> void:
+				_wipe_open_p = v
+				_fade_alpha = 1.0 - v
+				_wipe_fx.queue_redraw()
+			, 0.0, 1.0, 0.72)
 			var title_tw := create_tween()
 			title_tw.tween_interval(1.3)
 			title_tw.tween_property(_title_lbl, "modulate:a", 0.0, 0.8)
 
 		Beat.WAIT_PULL_BOX:
-			_set_pov(false)
+			_close_item_card()
+			_girl_walking = false
+			_cat_walking = false
 			_cam_zoom_target = 1.24
-			_cam_target_pos = Vector2(246.0, 198.0)
-			_prompt_lbl.visible = true
-			_prompt_lbl.text = "E / Click the dusty box under the bed to pull it out"
+			_cam_target_pos = Vector2(248.0, 198.0)
+			_prompt_pill.visible = true
+			_prompt_lbl.text = "[E] or Click to pull out the dusty box"
 
 		Beat.PULL_AND_OPEN:
 			_play_sfx("ui", "interact")
-			_pov_box_open_sfx_done = false
-			_pov_mini_lift_sfx_done = false
-			_set_pov(true, "underbed")
-			_set_subtitle("Girl", "Let me reach underneath the bed and pull this heavy box out...")
+			_card_box_open_sfx_done = false
+			_card_mini_lift_sfx_done = false
+			_say("Girl", "Let me pull this old box out and set it on the table...")
+			_run_overworld_box_carry()
 
 		Beat.WAIT_TILT_MINI:
-			_set_pov(false)
+			_close_item_card()
+			_girl_walking = false
+			_cat_walking = false
 			_box_node.visible = false
 			_open_box_prop.visible = true
 			_mini_node.visible = true
-			_girl_node.position = Vector2(316.0, 200.0)
-			_cat_node.position = Vector2(376.0, 204.0)
-			_cam_zoom_target = 1.38
-			_cam_target_pos = Vector2(342.0, 158.0)
-			_prompt_lbl.visible = true
-			_prompt_lbl.text = "E / Click the glass miniature to gently tilt one corner"
-			_set_subtitle("Girl", "Whoa... inside the box is a delicate glass replica of my own bedroom!")
+			_girl_node.position = Vector2(316.0, 198.0)
+			_cat_node.position = Vector2(374.0, 204.0)
+			_cat_sprite.flip_h = false
+			_show_emote("cat", "?", 1.1)
+			_cam_zoom_target = 1.40
+			_cam_target_pos = Vector2(344.0, 162.0)
+			_prompt_pill.visible = true
+			_prompt_lbl.text = "[E] or Click to examine & gently tilt the miniature"
+			_say("Girl", "Inside was a glass replica of my room! Look how detailed it is...")
 
 		Beat.MINI_SELF_TILT:
-			_prompt_lbl.visible = false
-			_pov_tilt_sfx_done = false
+			_card_tilt_sfx_done = false
 			_play_sfx("story", "chit_shimmer")
-			_set_pov(true, "tilt")
-			_set_subtitle("Girl", "Just a gentle nudge on the corner...")
+			_open_item_card("tilt", "GLASS MINIATURE")
+			_say("Girl", "Let's nudge one tiny corner...")
 
 		Beat.WORLD_TILT:
-			_set_pov(false)
-			if _sunlight_layer != null:
-				_sunlight_layer.queue_redraw()
+			_close_item_card()
+			_sunlight_layer.queue_redraw()
 			_modulate.color = Color(0.62, 0.65, 0.88, 1.0)
 			_cam_zoom_target = 1.02
 			_cam_target_pos = CENTER
-			_set_subtitle("Girl", "Wait—the whole bedroom is tilting with it! Hold on!")
+			_show_emote("girl", "!!", 1.2)
+			_show_emote("cat", "!!", 1.2)
+			if _tex.get("cat_scared") != null:
+				_cat_sprite.texture = _tex.get("cat_scared")
+			_say("Girl", "Wait—everything in the bedroom is tilting with it! Hold on!")
 
 		Beat.FLOOR_SPLIT:
-			_set_pov(false)
-			_set_subtitle("Girl", "The floorboards are cracking open beneath us—!")
+			_say("Girl", "The floorboards are tearing apart beneath our feet—!")
 			var sa := get_node_or_null("/root/StoryAudio")
 			if sa != null and sa.has_method("on_floor_gives_way"):
 				sa.on_floor_gives_way()
@@ -746,10 +939,10 @@ func _enter_beat(new_beat: int) -> void:
 			_shake_amp = 4.0
 
 		Beat.FALLING:
-			_set_pov(false)
+			_close_item_card()
 			_cam_zoom_target = 1.04
 			_cam_target_pos = CENTER
-			_set_subtitle("Girl", "Aaah—!")
+			_say("Girl", "Aaah—!")
 			_fall_vy = 28.0
 			_bedroom_sort_entities.erase(_girl_node)
 			_bedroom_sort_entities.erase(_cat_node)
@@ -757,8 +950,6 @@ func _enter_beat(new_beat: int) -> void:
 			_girl_node.z_index = 18
 			_cat_node.reparent(self)
 			_cat_node.z_index = 17
-			if _tex.get("cat_scared") != null:
-				_cat_sprite.texture = _tex.get("cat_scared")
 
 		Beat.ATTIC_LANDING:
 			_switch_to_attic_visuals()
@@ -766,20 +957,64 @@ func _enter_beat(new_beat: int) -> void:
 			if sa != null and sa.has_method("on_landing_thud"):
 				sa.on_landing_thud()
 			_shake_t = 0.45
-			_shake_amp = 5.0
+			_shake_amp = 4.5
 			_spawn_landing_dust()
+			_show_emote("girl", "...", 0.9)
+			_show_emote("cat", "?", 1.1)
 			_cam_zoom_target = 1.32
 			_cam_target_pos = Vector2(444.0, 186.0)
-			_set_subtitle("Girl", "Oof... Where did we land? This looks like an abandoned attic...")
+			_say("Girl", "Oof... Did we fall into the abandoned attic?")
 
 		Beat.ATTIC_REVEAL:
 			_cam_zoom_target = 1.0
 			_cam_target_pos = CENTER
-			_set_subtitle("Girl", "Wait... gravity just flipped—why is the whole attic upside down?!")
+			_show_emote("girl", "!!", 1.2)
+			_say("Girl", "Wait... gravity just flipped—the whole attic is upside down!")
 
 		Beat.DONE:
-			_set_pov(false)
+			_close_item_card()
 			_finish_to_attic()
+
+
+func _run_overworld_box_carry() -> void:
+	# Pure sprite choreography synced frame-for-frame: step to box -> pull out -> carry to table -> open item card!
+	_girl_walking = true
+	_cat_walking = true
+	var gtw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	gtw.tween_property(_girl_node, "position", Vector2(246.0, 224.0), 0.34)
+	gtw.tween_interval(0.16)
+	gtw.tween_callback(func() -> void: _girl_sprite.flip_h = true)
+	gtw.tween_property(_girl_node, "position", Vector2(320.0, 198.0), 0.74)
+	gtw.tween_callback(func() -> void:
+		_girl_walking = false
+		_cat_walking = false
+		_cat_sprite.flip_h = false
+	)
+
+	var ctw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	ctw.tween_interval(0.42)
+	ctw.tween_callback(func() -> void: _cat_sprite.flip_h = true)
+	ctw.tween_property(_cat_node, "position", Vector2(374.0, 204.0), 0.82)
+	ctw.tween_callback(func() -> void: _cat_sprite.flip_h = false)
+
+	var btw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	btw.tween_property(_box_node, "position", Vector2(246.0, 224.0), 0.34)
+	btw.tween_callback(func() -> void:
+		_spawn_walk_dust(Vector2(242.0, 224.0), 6)
+		if _box_shadow != null:
+			_box_shadow.visible = false
+	)
+	btw.tween_property(_box_sprite, "position", Vector2(0.0, -56.0), 0.16)
+	btw.tween_property(_box_node, "position", Vector2(320.0, 198.0), 0.74)
+	btw.tween_callback(func() -> void:
+		_box_sprite.position = Vector2(0.0, -36.0)
+	)
+	btw.tween_property(_box_node, "position", Vector2(346.0, 189.0), 0.22)
+	btw.tween_callback(func() -> void:
+		if _beat == Beat.PULL_AND_OPEN:
+			_say("Girl", "Okay, let's see what was hidden inside...")
+			_open_item_card("unbox", "OLD DUSTY BOX")
+	)
 
 
 func _switch_to_attic_visuals() -> void:
@@ -788,7 +1023,9 @@ func _switch_to_attic_visuals() -> void:
 	_attic_pivot.scale = Vector2(1.0, 1.0)
 	_attic_pivot.rotation_degrees = 0.0
 	_attic_flip_progress = 0.0
-	_modulate.color = Color(0.76, 0.80, 0.96, 1.0)
+	_shutter_close_p = 0.0
+	_wipe_fx.queue_redraw()
+	_modulate.color = Color(0.78, 0.82, 0.96, 1.0)
 
 	_girl_node.reparent(_attic_ysort)
 	_cat_node.reparent(_attic_ysort)
@@ -824,6 +1061,15 @@ func _spawn_landing_dust() -> void:
 		})
 
 
+func _spawn_walk_dust(origin: Vector2, count: int) -> void:
+	for i in range(count):
+		_walk_dust_puffs.append({
+			"pos": origin + Vector2(randf_range(-8.0, 8.0), randf_range(-4.0, 2.0)),
+			"vel": Vector2(randf_range(-16.0, 16.0), randf_range(-18.0, -6.0)),
+			"life": 1.0,
+		})
+
+
 func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
 	_beat_t += dt
@@ -836,17 +1082,43 @@ func _process(delta: float) -> void:
 			skip_intro()
 			return
 
-	# Subtle idle breathing for wide-shot characters
-	if not _pov_active and (_beat <= Beat.WAIT_TILT_MINI or _beat >= Beat.ATTIC_LANDING):
-		var bob := -1.0 if sin(_global_t * 2.6) > 0.25 else 0.0
-		_girl_sprite.position.y = -38.0 + bob
-		_cat_sprite.position.y = -15.0 + (0.0 if sin(_global_t * 3.1) > 0.0 else -1.0)
+	# Typewriter text progression + bouncing cursor
+	if _dlg_chars_shown < float(_dlg_full_text.length()):
+		_dlg_chars_shown = minf(_dlg_chars_shown + dt * 58.0, float(_dlg_full_text.length()))
+		_dlg_text_lbl.text = _dlg_full_text.substr(0, int(_dlg_chars_shown))
+		_dlg_cursor.modulate.a = 0.25
+	else:
+		_dlg_cursor.modulate.a = 1.0 if fmod(_global_t * 3.0, 1.0) < 0.65 else 0.15
 
-	# Continuous Y-sort inside active room
+	# Overworld emote countdown
+	if _girl_emote_t > 0.0:
+		_girl_emote_t -= dt
+		if _girl_emote_t <= 0.0:
+			_girl_emote_node.visible = false
+	if _cat_emote_t > 0.0:
+		_cat_emote_t -= dt
+		if _cat_emote_t <= 0.0:
+			_cat_emote_node.visible = false
+
+	# Sprite idle/walk bounce matching Player.gd & Cat.gd
+	if _beat <= Beat.WAIT_TILT_MINI or _beat >= Beat.ATTIC_LANDING:
+		var g_bob := -roundf(absf(sin(_global_t * 14.0)) * 2.5) if _girl_walking else (-1.0 if sin(_global_t * 2.6) > 0.25 else 0.0)
+		var c_bob := -roundf(absf(sin(_global_t * 14.0)) * 2.5) if _cat_walking else (0.0 if sin(_global_t * 3.1) > 0.0 else -1.0)
+		_girl_sprite.position.y = -38.0 + g_bob
+		_cat_sprite.position.y = -15.0 + c_bob
+
+	# Y-sort entities inside active room
 	if _bedroom_pivot.visible:
 		_sort_entities(_bedroom_sort_entities)
 	if _attic_pivot.visible:
 		_sort_entities(_attic_sort_entities)
+
+	if not _walk_dust_puffs.is_empty():
+		for d in _walk_dust_puffs:
+			d["life"] = maxf(float(d["life"]) - dt * 1.8, 0.0)
+			d["pos"] = Vector2(d["pos"]) + Vector2(d["vel"]) * dt
+		_walk_dust_puffs = _walk_dust_puffs.filter(func(x: Dictionary) -> bool: return float(x["life"]) > 0.0)
+		_walk_dust_fx.queue_redraw()
 
 	# Smooth camera lerp + shake
 	var k := 1.0 - exp(-5.2 * dt)
@@ -857,14 +1129,27 @@ func _process(delta: float) -> void:
 		shake_off = Vector2(randf_range(-_shake_amp, _shake_amp), randf_range(-_shake_amp, _shake_amp))
 	_cam.position = _cam.position.lerp(_cam_target_pos, k) + shake_off
 
-	if _pov_active:
-		_pov_t += dt
-		_pov_flash = maxf(_pov_flash - dt * 2.4, 0.0)
-		_pov_canvas.queue_redraw()
+	if _card_active:
+		_card_t += dt
+		_card_flash = maxf(_card_flash - dt * 3.0, 0.0)
+		_card_canvas.queue_redraw()
 
 	match _beat:
 		Beat.ESTABLISH:
-			_box_mat.set_shader_parameter("outline_alpha", 0.28 + 0.20 * sin(_beat_t * 4.0))
+			_box_mat.set_shader_parameter("outline_alpha", 0.25 + 0.22 * sin(_beat_t * 4.0))
+			if not _establish_spotted and _beat_t >= 0.85:
+				_establish_spotted = true
+				_show_emote("girl", "!", 0.95)
+				_play_sfx("ui", "interact")
+				_girl_walking = true
+				_cat_walking = true
+				var step_tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE)
+				step_tw.tween_property(_girl_node, "position", Vector2(266.0, 224.0), 0.85)
+				step_tw.tween_property(_cat_node, "position", Vector2(298.0, 228.0), 0.90)
+				step_tw.chain().tween_callback(func() -> void:
+					_girl_walking = false
+					_cat_walking = false
+				)
 			if _beat_t >= T_ESTABLISH:
 				_enter_beat(Beat.WAIT_PULL_BOX)
 
@@ -873,20 +1158,21 @@ func _process(delta: float) -> void:
 			_sunlight_layer.queue_redraw()
 
 		Beat.PULL_AND_OPEN:
-			if _pov_mode == "underbed" and _beat_t >= T_POV_UNDERBED:
-				_set_pov(true, "unbox")
-				_set_subtitle("Girl", "Let's set the box on the table, open the flaps, and check inside...")
-			if _pov_mode == "unbox":
+			if _card_active and _card_mode == "unbox":
 				var sa := get_node_or_null("/root/StoryAudio")
-				if not _pov_box_open_sfx_done and _pov_t >= 0.48:
-					_pov_box_open_sfx_done = true
+				if not _card_box_open_sfx_done and _card_t >= 0.55:
+					_card_box_open_sfx_done = true
+					_card_flash = 0.85
 					if sa != null and sa.has_method("on_box_open"):
 						sa.on_box_open()
-				if not _pov_mini_lift_sfx_done and _pov_t >= 1.10:
-					_pov_mini_lift_sfx_done = true
+					_card_title.text = "FOUND SOMETHING INSIDE!"
+					_say("Girl", "Wait... inside this old box...")
+				if not _card_mini_lift_sfx_done and _card_t >= 1.05:
+					_card_mini_lift_sfx_done = true
 					if sa != null and sa.has_method("on_chit_revealed"):
 						sa.on_chit_revealed()
-					_set_subtitle("Girl", "A glass miniature... wait, it looks just like my room!")
+					_show_emote("cat", "?", 0.9)
+					_say("Girl", "It's a glass miniature of my exact bedroom!")
 			if _beat_t >= T_PULL_AND_OPEN:
 				_enter_beat(Beat.WAIT_TILT_MINI)
 
@@ -894,16 +1180,20 @@ func _process(delta: float) -> void:
 			_mini_mat.set_shader_parameter("outline_alpha", 0.65 + 0.35 * sin(_global_t * 6.0))
 
 		Beat.MINI_SELF_TILT:
-			if not _pov_tilt_sfx_done and _pov_t >= 0.90:
-				_set_subtitle("Girl", "Wait—I already let go!")
-			if _pov_t >= 1.25 and not _pov_tilt_sfx_done:
-				_pov_tilt_sfx_done = true
+			if _card_t >= 0.85 and not _card_tilt_sfx_done:
+				_say("Girl", "I let go already—!")
+			if _card_t >= 1.18 and not _card_tilt_sfx_done:
+				_card_tilt_sfx_done = true
 				var sa := get_node_or_null("/root/StoryAudio")
 				if sa != null and sa.has_method("on_miniature_tilt"):
 					sa.on_miniature_tilt()
+				_card_style.bg_color = Color("#202542")
+				_card_style.border_color = Color("#84d6ff")
+				_card_title.add_theme_color_override("font_color", Color("#cdeeff"))
+				_card_title.text = "IT MOVED ON ITS OWN?!"
 				_shake_t = 0.45
-				_shake_amp = 3.2
-				_set_subtitle("Girl", "Why is it tilting further all by itself?!")
+				_shake_amp = 3.5
+				_say("Girl", "Why did it tilt completely on its own?!")
 			if _beat_t >= T_MINI_SELF_TILT:
 				_enter_beat(Beat.WORLD_TILT)
 
@@ -927,26 +1217,27 @@ func _process(delta: float) -> void:
 			_fall_y += _fall_vy * dt
 			_girl_node.position.y += _fall_vy * dt
 			_cat_node.position.y += (_fall_vy * 0.92) * dt
-			_girl_node.rotation_degrees += 110.0 * dt
-			_cat_node.rotation_degrees -= 140.0 * dt
+			_girl_node.rotation_degrees += 180.0 * dt
+			_cat_node.rotation_degrees -= 220.0 * dt
 			_bedroom_pivot.position.y -= _fall_vy * 0.45 * dt
 			_bedroom_pivot.scale = _bedroom_pivot.scale.lerp(Vector2(0.55, 0.55), 1.5 * dt)
 			_abyss_layer.queue_redraw()
-			if _beat_t >= 1.15:
-				_fade_rect.color.a = clampf((_beat_t - 1.15) / 0.45, 0.0, 1.0)
+			if _beat_t >= 1.05:
+				_shutter_close_p = clampf((_beat_t - 1.05) / 0.50, 0.0, 1.0)
+				_wipe_fx.queue_redraw()
 			if _beat_t >= T_FALLING:
 				_enter_beat(Beat.ATTIC_LANDING)
 
 		Beat.ATTIC_LANDING:
-			_fade_rect.color.a = maxf(0.0, _fade_rect.color.a - dt * 2.8)
+			_shutter_close_p = maxf(0.0, 1.0 - _beat_t / 0.45)
+			_fade_alpha = 0.0
+			_wipe_fx.queue_redraw()
 			_step_dust(dt)
 			if _beat_t >= T_ATTIC_LANDING:
 				_enter_beat(Beat.ATTIC_REVEAL)
 
 		Beat.ATTIC_REVEAL:
-			# 0.0..0.95: wide pull-back revealing the upright Attic room;
-			# 0.95..2.15: gravity inverts the entire Attic into the exact scale.y = -1 state of Attic.tscn!
-			var flip_p := clampf((_beat_t - 0.95) / 1.20, 0.0, 1.0)
+			var flip_p := clampf((_beat_t - 0.95) / 1.15, 0.0, 1.0)
 			var smooth_p := flip_p * flip_p * (3.0 - 2.0 * flip_p)
 			_attic_flip_progress = smooth_p
 			var sy := cos(smooth_p * PI)
@@ -956,7 +1247,8 @@ func _process(delta: float) -> void:
 			_attic_pivot.rotation_degrees = sin(smooth_p * PI) * 5.0
 			_attic_fx.queue_redraw()
 			if _beat_t >= 2.25:
-				_fade_rect.color.a = clampf((_beat_t - 2.25) / 0.55, 0.0, 1.0)
+				_fade_alpha = clampf((_beat_t - 2.25) / 0.55, 0.0, 1.0)
+				_wipe_fx.queue_redraw()
 			if _beat_t >= T_ATTIC_REVEAL:
 				_enter_beat(Beat.DONE)
 
@@ -996,7 +1288,7 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				skip_intro()
 				return
-			if ke.keycode == KEY_E:
+			if ke.keycode == KEY_E or ke.keycode == KEY_Z or ke.keycode == KEY_ENTER:
 				get_viewport().set_input_as_handled()
 				if _beat == Beat.WAIT_PULL_BOX:
 					trigger_pull_box()
@@ -1052,7 +1344,123 @@ func _play_sfx(category: String, clip: String) -> void:
 		am.PlaySFX(category, clip)
 
 
-# ── Backdrop & World Drawing ─────────────────────────────────────────────────
+# ── Backdrop, Emotes, Pokemon Key-Item Card & Wipes ──────────────────────────
+
+func _draw_emote_bubble(node: Node2D, is_girl: bool) -> void:
+	var sym := _girl_emote if is_girl else _cat_emote
+	if sym.is_empty():
+		return
+	var r := Rect2(-10.0, -16.0, 20.0, 15.0)
+	node.draw_rect(r, Color("#faf6eb"))
+	node.draw_rect(r, Color("#2b2636"), false, 1.5)
+	node.draw_rect(Rect2(-2.0, -1.0, 4.0, 3.0), Color("#faf6eb"))
+	var col := Color("#d43a2e") if sym.begins_with("!") else (Color("#3b649c") if sym == "?" else Color("#4a4258"))
+	if sym == "!":
+		node.draw_rect(Rect2(-1.5, -13.0, 3.0, 6.0), col)
+		node.draw_rect(Rect2(-1.5, -5.0, 3.0, 2.5), col)
+	elif sym == "!!":
+		node.draw_rect(Rect2(-4.5, -13.0, 3.0, 6.0), col)
+		node.draw_rect(Rect2(-4.5, -5.0, 3.0, 2.5), col)
+		node.draw_rect(Rect2(1.5, -13.0, 3.0, 6.0), col)
+		node.draw_rect(Rect2(1.5, -5.0, 3.0, 2.5), col)
+	elif sym == "?":
+		node.draw_rect(Rect2(-3.0, -13.5, 6.0, 2.0), col)
+		node.draw_rect(Rect2(1.0, -11.5, 2.0, 3.0), col)
+		node.draw_rect(Rect2(-1.0, -9.0, 2.0, 2.5), col)
+		node.draw_rect(Rect2(-1.0, -5.0, 2.0, 2.0), col)
+	else:
+		for dx in [-4.5, 0.0, 4.5]:
+			node.draw_rect(Rect2(dx - 1.0, -9.5, 2.0, 2.0), col)
+
+
+func _draw_item_card() -> void:
+	var c := _card_canvas
+	var sz := c.size
+	var mid := sz * 0.5
+	c.draw_rect(Rect2(Vector2.ZERO, sz), Color("#f0e9d4") if _card_mode == "unbox" else (Color("#1d233d") if _card_t >= 1.18 else Color("#eef3fa")))
+	c.draw_rect(Rect2(Vector2(2.0, 2.0), sz - Vector2(4.0, 4.0)), Color("#60728a"), false, 1.5)
+
+	if _card_mode == "unbox":
+		var t := _card_t
+		if t < 0.55:
+			# Closed box rattling gently before popping open
+			var jx := sin(t * 48.0) * (1.8 if t > 0.25 else 0.3)
+			var box_tex: Texture2D = _tex.get("box_closed")
+			if box_tex != null:
+				var bs := box_tex.get_size() * 2.0
+				c.draw_texture_rect(box_tex, Rect2(mid - bs * 0.5 + Vector2(jx, 4.0), bs), false)
+		else:
+			# Opened artist-drawn box below + rising Glass Miniature at integer 2x pixel scale!
+			var lift := clampf((t - 0.85) / 0.55, 0.0, 1.0)
+			lift = 1.0 - pow(1.0 - lift, 3.0)
+			c.draw_circle(mid + Vector2(0.0, -6.0), 34.0 + lift * 16.0, Color(1.0, 0.88, 0.48, 0.22 * lift))
+
+			var open_tex: Texture2D = _tex.get("box_open_padded")
+			if open_tex != null:
+				var os := open_tex.get_size() * 1.5
+				var oy := lerpf(mid.y + 4.0, mid.y + 18.0, lift)
+				c.draw_texture_rect(open_tex, Rect2(mid.x - os.x * 0.5, oy - os.y * 0.5, os.x, os.y), false)
+
+			var mini_tex: Texture2D = _tex.get("mini_glass_cube")
+			if mini_tex != null:
+				var m_sc := 1.0 + lift
+				var ms := mini_tex.get_size() * m_sc
+				var my := lerpf(mid.y + 8.0, mid.y - 10.0, lift) + sin(t * 4.5) * 1.5
+				c.draw_texture_rect(mini_tex, Rect2(mid.x - ms.x * 0.5, my - ms.y * 0.5, ms.x, ms.y), false)
+
+			if lift > 0.2:
+				for i in range(6):
+					var a := t * 2.4 + float(i) * (TAU / 6.0)
+					var sp := mid + Vector2(cos(a) * 44.0, sin(a) * 26.0 - 8.0)
+					c.draw_rect(Rect2(sp - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color("#ffe278", 0.85 * lift))
+
+		if _card_flash > 0.01:
+			c.draw_rect(Rect2(Vector2.ZERO, sz), Color(1.0, 0.98, 0.92, _card_flash * 0.8))
+
+	elif _card_mode == "tilt":
+		var t := _card_t
+		var nudge_p := clampf(t / 0.45, 0.0, 1.0)
+		var self_p := clampf((t - 1.18) / 0.55, 0.0, 1.0)
+		self_p = 1.0 - pow(1.0 - self_p, 2.4)
+		var tilt_deg := 6.0 * nudge_p - 28.0 * self_p
+		var jx := sin(t * 44.0) * (1.8 * (1.0 - self_p)) if self_p > 0.01 else 0.0
+
+		if self_p > 0.05:
+			c.draw_circle(mid, 46.0 + 6.0 * sin(t * 8.0), Color(0.42, 0.72, 1.0, 0.24))
+
+		var mini_tex: Texture2D = _tex.get("mini_glass_cube")
+		if mini_tex != null:
+			var ms := mini_tex.get_size() * 2.0
+			c.draw_set_transform(mid + Vector2(jx, 2.0), deg_to_rad(tilt_deg), Vector2.ONE)
+			c.draw_texture_rect(mini_tex, Rect2(-ms * 0.5, ms), false)
+			c.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+		# Small crisp cursor diamond nudging edge briefly (0..0.75s), then disappearing completely
+		if t < 0.75:
+			var tap_off := sin(t * 9.0) * 2.0
+			var cp := mid + Vector2(-42.0 + nudge_p * 6.0 + tap_off, -22.0)
+			c.draw_colored_polygon(
+				PackedVector2Array([cp, cp + Vector2(10.0, -5.0), cp + Vector2(6.0, 7.0)]),
+				Color("#ffe06e")
+			)
+
+
+func _draw_screen_wipes() -> void:
+	if _wipe_open_p < 1.0:
+		var h := 180.0 * (1.0 - _wipe_open_p)
+		_wipe_fx.draw_rect(Rect2(0.0, 0.0, 640.0, h), Color("#08060d"))
+		_wipe_fx.draw_rect(Rect2(0.0, 360.0 - h, 640.0, h), Color("#08060d"))
+	if _shutter_close_p > 0.01:
+		# Classic Pokemon GBA alternating horizontal stripe shutter wipe
+		var stripes := 12
+		var sh := 360.0 / float(stripes)
+		for i in range(stripes):
+			var w := 640.0 * _shutter_close_p
+			var sx := 0.0 if (i % 2 == 0) else (640.0 - w)
+			_wipe_fx.draw_rect(Rect2(sx, float(i) * sh, w, sh + 1.0), Color("#07050c"))
+	if _fade_alpha > 0.01:
+		_wipe_fx.draw_rect(Rect2(Vector2.ZERO, SCREEN_SIZE), Color(0.03, 0.02, 0.05, _fade_alpha))
+
 
 func _draw_abyss() -> void:
 	_abyss_layer.draw_rect(Rect2(Vector2.ZERO, SCREEN_SIZE), Color("#0b0918"))
@@ -1072,7 +1480,6 @@ func _draw_bedroom_bg(c: Node2D) -> void:
 	else:
 		c.draw_rect(Rect2(Vector2.ZERO, SCREEN_SIZE), Color("#d8c2a4"))
 
-	# Exact fixtures matching Bedroom.gd lines 146-180
 	var door_tex: Texture2D = _tex.get("door", null)
 	if door_tex != null:
 		c.draw_texture(door_tex, Vector2(46.0, 142.0 - float(door_tex.get_height())))
@@ -1138,6 +1545,12 @@ func _draw_floor_crack() -> void:
 	_floor_crack_fx.draw_rect(Rect2(cx + hw - 1.0, 144.0, 4.0, 196.0), Color("#382316"))
 
 
+func _draw_walk_dust() -> void:
+	for d in _walk_dust_puffs:
+		var life := float(d["life"])
+		_walk_dust_fx.draw_rect(Rect2(Vector2(d["pos"]) - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color(0.90, 0.85, 0.78, life * 0.65))
+
+
 func _draw_sliding_props() -> void:
 	for p in _sliding_props:
 		var pos: Vector2 = p["pos"]
@@ -1147,7 +1560,6 @@ func _draw_sliding_props() -> void:
 
 
 func _draw_attic_backdrop() -> void:
-	# Exact Attic.gd backdrop: #0f0c14 base, wall.png 2x, floor_wood.png 1x, baseboard, outline, trapdoor hatch
 	_attic_backdrop.draw_rect(Rect2(Vector2.ZERO, SCREEN_SIZE), Color("#0f0c14"))
 	var wt: Texture2D = _tex.get("attic_wall", null)
 	if wt != null and wt.get_width() > 0:
@@ -1189,8 +1601,7 @@ func _draw_attic_dust_and_beams() -> void:
 	for d in _dust_puffs:
 		var life := float(d["life"])
 		if life > 0.0:
-			_attic_fx.draw_circle(Vector2(d["pos"]), 5.0 * life + 2.0, Color(0.84, 0.82, 0.80, life * 0.48))
-	# Cool moonlight shafts
+			_attic_fx.draw_rect(Rect2(Vector2(d["pos"]) - Vector2(3.0, 3.0), Vector2(6.0, 6.0)), Color(0.84, 0.82, 0.80, life * 0.52))
 	var beam_a := 0.08 + 0.06 * _attic_flip_progress
 	_attic_fx.draw_colored_polygon(
 		PackedVector2Array([
@@ -1201,375 +1612,6 @@ func _draw_attic_dust_and_beams() -> void:
 		]),
 		Color(0.58, 0.66, 0.98, beam_a)
 	)
-
-
-# ── Multi-POV Cinematic Drawings ─────────────────────────────────────────────
-
-func _draw_pov() -> void:
-	match _pov_mode:
-		"underbed":
-			_draw_pov_underbed()
-		"unbox":
-			_draw_pov_unbox()
-		"tilt":
-			_draw_pov_tilt()
-	# Cinema letterbox frame + cut flash
-	_pov_canvas.draw_rect(Rect2(0.0, 0.0, 640.0, 24.0), Color("#09070d"))
-	_pov_canvas.draw_rect(Rect2(0.0, 336.0, 640.0, 24.0), Color("#09070d"))
-	if _pov_flash > 0.01:
-		_pov_canvas.draw_rect(Rect2(Vector2.ZERO, SCREEN_SIZE), Color(1.0, 0.96, 0.88, _pov_flash * 0.28))
-
-
-func _draw_pov_underbed() -> void:
-	# POV Shot A: Side-angle close-up under the bed (Girl kneeling, reaching under & dragging box out)
-	var p := clampf(_pov_t / T_POV_UNDERBED, 0.0, 1.0)
-	var reach_p := clampf(p / 0.28, 0.0, 1.0)
-	var pull_p := clampf((p - 0.30) / 0.46, 0.0, 1.0)
-	pull_p = pull_p * pull_p * (3.0 - 2.0 * pull_p)
-	var lift_p := clampf((p - 0.78) / 0.22, 0.0, 1.0)
-
-	# Bedroom striped wallpaper upper + warm oak planks lower
-	_pov_canvas.draw_rect(Rect2(0.0, 24.0, 640.0, 174.0), Color("#e9d5b2"))
-	for i in range(16):
-		if i % 2 == 0:
-			_pov_canvas.draw_rect(Rect2(float(i) * 40.0, 24.0, 20.0, 174.0), Color("#dfc69e"))
-	_pov_canvas.draw_rect(Rect2(0.0, 198.0, 640.0, 6.0), Color("#7d4c29"))
-	_pov_canvas.draw_rect(Rect2(0.0, 204.0, 640.0, 132.0), Color("#c67e46"))
-	for y_plank in [224.0, 250.0, 280.0, 312.0]:
-		_pov_canvas.draw_line(Vector2(0.0, y_plank), Vector2(640.0, y_plank), Color("#9d5d2f"), 2.0)
-
-	# Sunlight beam on right floor
-	_pov_canvas.draw_colored_polygon(
-		PackedVector2Array([Vector2(390.0, 24.0), Vector2(600.0, 24.0), Vector2(520.0, 336.0), Vector2(280.0, 336.0)]),
-		Color(1.0, 0.94, 0.72, 0.14)
-	)
-
-	# Side cross-section of the Bed on left (x = 0..274)
-	_pov_canvas.draw_rect(Rect2(0.0, 190.0, 266.0, 66.0), Color("#150e19")) # Deep under-bed shadow cavity
-	# Floor planks slightly lit near bed edge
-	_pov_canvas.draw_rect(Rect2(40.0, 242.0, 224.0, 14.0), Color("#301c16"))
-	# Dusty cardboard box moving from under bed (x = 136 -> 300) and lifting at end
-	var box_x := lerpf(134.0, 298.0, pull_p)
-	var box_y := lerpf(212.0, 174.0, lift_p)
-	_draw_big_cardboard_box(_pov_canvas, Vector2(box_x, box_y), 74.0, 46.0, 0.0, 0.0, false)
-
-	# Scrape dust puffs while dragging out
-	if pull_p > 0.05 and pull_p < 0.98:
-		for d_idx in range(4):
-			var dx := box_x - 36.0 - float(d_idx) * 14.0
-			var dy := 252.0 - float(d_idx % 2) * 5.0
-			_pov_canvas.draw_circle(Vector2(dx, dy), 5.0 - float(d_idx) * 0.8, Color(0.84, 0.80, 0.76, 0.45 * (1.0 - pull_p)))
-
-	# Bed overhang over the dark cavity (green pillow + cream sheet + zig-zag blanket + wood frame & front post)
-	_pov_canvas.draw_rect(Rect2(0.0, 44.0, 276.0, 38.0), Color("#7e8a45")) # olive bedspread trim
-	_pov_canvas.draw_rect(Rect2(0.0, 82.0, 276.0, 86.0), Color("#cbb99b")) # striped patterned blanket
-	for b_line in range(6):
-		_pov_canvas.draw_line(Vector2(0.0, 96.0 + float(b_line) * 12.0), Vector2(276.0, 96.0 + float(b_line) * 12.0), Color("#e6dcc6"), 2.0)
-	_pov_canvas.draw_rect(Rect2(0.0, 168.0, 276.0, 24.0), Color("#6d4225")) # wooden side rail
-	_pov_canvas.draw_rect(Rect2(0.0, 168.0, 276.0, 24.0), Color("#2d190c"), false, 2.0)
-	_pov_canvas.draw_rect(Rect2(246.0, 168.0, 28.0, 96.0), Color("#59341d")) # right front wooden bed leg
-	_pov_canvas.draw_rect(Rect2(246.0, 168.0, 28.0, 96.0), Color("#2d190c"), false, 2.0)
-
-	# Girl kneeling on floor facing LEFT, reaching under bed -> pulling box back
-	var lean_x := lerpf(382.0, 398.0, pull_p)
-	var stand_lift := lift_p * 18.0
-	var hand_x := box_x + 36.0
-	var hand_y := lerpf(lerpf(218.0, 232.0, reach_p), 192.0, lift_p)
-	_draw_kneeling_girl_side(_pov_canvas, Vector2(lean_x, 268.0 - stand_lift), Vector2(hand_x, hand_y), reach_p)
-
-	# Orange tabby cat watching curiously beside her knees
-	var cat_bob := sin(_global_t * 6.0) * 1.5
-	_draw_closeup_cat(_pov_canvas, Vector2(510.0, 266.0 + cat_bob), true)
-
-
-func _draw_pov_unbox() -> void:
-	# POV Shot B: Tabletop Unboxing Close-Up (Box on table -> flaps fold open -> miniature lifted up cleanly)
-	var p := clampf(_pov_t / T_POV_UNBOX, 0.0, 1.0)
-	var set_p := clampf(p / 0.22, 0.0, 1.0)
-	var open_p := clampf((p - 0.24) / 0.30, 0.0, 1.0)
-	open_p = open_p * open_p * (3.0 - 2.0 * open_p)
-	var lift_p := clampf((p - 0.56) / 0.34, 0.0, 1.0)
-	lift_p = 1.0 - pow(1.0 - lift_p, 3.0)
-
-	# Soft bedroom backdrop behind wooden table
-	_pov_canvas.draw_rect(Rect2(0.0, 24.0, 640.0, 210.0), Color("#e5cda7"))
-	for i in range(16):
-		if i % 2 == 0:
-			_pov_canvas.draw_rect(Rect2(float(i) * 40.0, 24.0, 20.0, 210.0), Color("#dac096"))
-	# Warm bedroom lamp glow top-left
-	_pov_canvas.draw_circle(Vector2(104.0, 118.0), 86.0, Color(1.0, 0.90, 0.62, 0.20))
-
-	# Wooden Cabinet / Pedestal Table spanning foreground
-	_pov_canvas.draw_rect(Rect2(0.0, 224.0, 640.0, 112.0), Color("#cb9863"))
-	_pov_canvas.draw_rect(Rect2(0.0, 224.0, 640.0, 6.0), Color("#e2b480"))
-	_pov_canvas.draw_rect(Rect2(0.0, 276.0, 640.0, 60.0), Color("#ab7544"))
-	_pov_canvas.draw_line(Vector2(0.0, 276.0), Vector2(640.0, 276.0), Color("#57341a"), 2.0)
-
-	# Cat head & paws peeking up over right edge of table
-	_draw_closeup_cat(_pov_canvas, Vector2(534.0, 260.0), true)
-
-	# Cardboard Box placed down onto wood table (set_p lowers it into place with small bounce)
-	var drop_y := lerpf(154.0, 208.0, set_p) - sin(clampf(set_p * 1.15, 0.0, 1.0) * PI) * 8.0 * (1.0 - open_p)
-	var mini_y := lerpf(drop_y + 10.0, 128.0, lift_p)
-
-	# Warm golden aura when open
-	if open_p > 0.2:
-		var glow_a := clampf((open_p - 0.2) * 1.2, 0.0, 1.0) * 0.28
-		_pov_canvas.draw_circle(Vector2(320.0, drop_y - 10.0), 68.0, Color(1.0, 0.88, 0.52, glow_a))
-
-	# Draw back & base of cardboard box first
-	_draw_big_cardboard_box(_pov_canvas, Vector2(320.0, drop_y), 132.0, 82.0, open_p, 0.0, true, false)
-
-	# Glass miniature lifted smoothly up out of box once flaps open!
-	if open_p > 0.35:
-		var m_alpha := clampf((open_p - 0.35) / 0.3, 0.0, 1.0)
-		_draw_miniature_bedroom_cube(_pov_canvas, Vector2(320.0, mini_y), Vector2(88.0, 74.0), 0.0, 0.0, 0.0, m_alpha)
-
-	# Draw front lip + open flaps in front of base of miniature while rising
-	_draw_big_cardboard_box(_pov_canvas, Vector2(320.0, drop_y), 132.0, 82.0, open_p, 0.0, false, true)
-
-	# Girl's two yellow-sleeved hands: lowering box -> opening flaps -> gripping & lifting miniature out!
-	if open_p < 0.05:
-		_draw_pov_hand(_pov_canvas, Vector2(236.0, drop_y + 24.0), true, 0.0)
-		_draw_pov_hand(_pov_canvas, Vector2(404.0, drop_y + 24.0), false, 0.0)
-	elif lift_p <= 0.02:
-		var spread := open_p * 34.0
-		_draw_pov_hand(_pov_canvas, Vector2(276.0 - spread, drop_y - 34.0), true, -0.3 * open_p)
-		_draw_pov_hand(_pov_canvas, Vector2(364.0 + spread, drop_y - 34.0), false, 0.3 * open_p)
-	else:
-		_draw_pov_hand(_pov_canvas, Vector2(264.0, mini_y + 12.0), true, 0.1)
-		_draw_pov_hand(_pov_canvas, Vector2(376.0, mini_y + 12.0), false, -0.1)
-
-
-func _draw_pov_tilt() -> void:
-	# POV Shot C: Macro Close-up of the Glass Miniature Bedroom (hand nudges corner -> lets go -> self-tilts!)
-	var t := _pov_t
-	var nudge_p := clampf(t / 0.48, 0.0, 1.0)
-	var hand_away_p := clampf((t - 0.72) / 0.35, 0.0, 1.0)
-	var self_tilt_p := clampf((t - 1.25) / 0.75, 0.0, 1.0)
-	self_tilt_p = 1.0 - pow(1.0 - self_tilt_p, 2.6)
-
-	var cold_p := clampf((t - 1.25) / 1.10, 0.0, 1.0)
-	var bg_col := Color("#e5cca6").lerp(Color("#252a48"), cold_p)
-	_pov_canvas.draw_rect(Rect2(0.0, 24.0, 640.0, 224.0), bg_col)
-	var wood_col := Color("#c8935d").lerp(Color("#4c4c70"), cold_p)
-	_pov_canvas.draw_rect(Rect2(0.0, 246.0, 640.0, 90.0), wood_col)
-	_pov_canvas.draw_line(Vector2(0.0, 246.0), Vector2(640.0, 246.0), Color("#462815"), 2.0)
-
-	var tilt_deg := 6.5 * nudge_p - 30.5 * self_tilt_p
-	var interior_slide := self_tilt_p * 14.0
-	var cube_center := Vector2(320.0, 174.0)
-
-	if cold_p > 0.1:
-		_pov_canvas.draw_circle(cube_center, 94.0 + 18.0 * sin(t * 9.0), Color(0.45, 0.68, 1.0, 0.16 * cold_p))
-
-	_draw_miniature_bedroom_cube(_pov_canvas, cube_center, Vector2(150.0, 118.0), tilt_deg, interior_slide, cold_p, 1.0)
-
-	# Hand nudges left upper corner then pulls completely off-screen
-	if hand_away_p < 0.99:
-		var hand_pos := Vector2(228.0, 134.0 + nudge_p * 6.0).lerp(Vector2(110.0, 296.0), hand_away_p)
-		_draw_pov_hand(_pov_canvas, hand_pos, true, 0.25 * (1.0 - hand_away_p))
-
-
-# ── Detailed Pixel-Styled POV Helpers ────────────────────────────────────────
-
-func _draw_big_cardboard_box(c: Node2D, center: Vector2, bw: float, bh: float, open_p: float, dust_a: float, draw_back: bool = true, draw_front: bool = true) -> void:
-	var left := center.x - bw * 0.5
-	var top := center.y - bh * 0.5
-	var rim := Color("#2e1b0f")
-	var cb_top := Color("#d79f66")
-	var cb_front := Color("#bc7e45")
-	var cb_side := Color("#915b2d")
-	var cb_inside := Color("#3a2112")
-	var tape := Color("#ebe0bd")
-
-	if draw_back:
-		if open_p > 0.02:
-			# Back open cavity + top back flap
-			c.draw_rect(Rect2(left, top - 10.0 * open_p, bw, bh * 0.45), cb_inside)
-			c.draw_rect(Rect2(left + 4.0, top - 16.0 * open_p, bw - 8.0, 14.0 * open_p), Color("#a86f3c"))
-			c.draw_rect(Rect2(left + 4.0, top - 16.0 * open_p, bw - 8.0, 14.0 * open_p), rim, false, 2.0)
-		else:
-			# Closed top face + front body
-			c.draw_rect(Rect2(left, top, bw, bh * 0.34), cb_top)
-			c.draw_rect(Rect2(left, top, bw, bh * 0.34), rim, false, 2.0)
-			# Taped seam
-			c.draw_rect(Rect2(center.x - bw * 0.14, top + 2.0, bw * 0.28, bh * 0.32), tape)
-
-	if draw_front:
-		var body_top := top + bh * 0.32
-		var body_h := bh * 0.68
-		c.draw_rect(Rect2(left, body_top, bw * 0.78, body_h), cb_front)
-		c.draw_rect(Rect2(left + bw * 0.78, body_top, bw * 0.22, body_h), cb_side)
-		c.draw_rect(Rect2(left, body_top, bw, body_h), rim, false, 2.0)
-		# Faded storage label on cardboard front
-		c.draw_rect(Rect2(left + 10.0, body_top + 10.0, bw * 0.26, body_h * 0.36), Color("#e6dec8"))
-		c.draw_line(Vector2(left + 14.0, body_top + 16.0), Vector2(left + bw * 0.28, body_top + 16.0), Color("#7d5438"), 1.5)
-		if open_p <= 0.25:
-			var t_peel := open_p * 4.0
-			c.draw_rect(Rect2(center.x - bw * 0.12, body_top - t_peel * 12.0, bw * 0.24, 12.0), tape)
-		if open_p > 0.05:
-			# Wide swinging left & right cardboard flaps
-			var fw := bw * 0.38 * open_p
-			var fh := 20.0 * open_p
-			var l_poly := PackedVector2Array([
-				Vector2(left, body_top),
-				Vector2(left - fw, body_top - fh),
-				Vector2(left - fw + 6.0, body_top - fh - 10.0),
-				Vector2(left + 10.0, body_top - 4.0),
-			])
-			c.draw_colored_polygon(l_poly, cb_top)
-			var l_ring := l_poly.duplicate()
-			l_ring.append(l_poly[0])
-			c.draw_polyline(l_ring, rim, 2.0)
-			var r_x := left + bw
-			var r_poly := PackedVector2Array([
-				Vector2(r_x, body_top),
-				Vector2(r_x + fw, body_top - fh),
-				Vector2(r_x + fw - 6.0, body_top - fh - 10.0),
-				Vector2(r_x - 10.0, body_top - 4.0),
-			])
-			c.draw_colored_polygon(r_poly, cb_top)
-			var r_ring := r_poly.duplicate()
-			r_ring.append(r_poly[0])
-			c.draw_polyline(r_ring, rim, 2.0)
-		if dust_a >= 0.0:
-			c.draw_circle(Vector2(left + 12.0, body_top + 4.0), 3.0, Color(0.84, 0.83, 0.80, 0.35))
-
-
-func _draw_miniature_bedroom_cube(c: Node2D, center: Vector2, sz: Vector2, tilt_deg: float, slide_x: float, cold_p: float, alpha: float) -> void:
-	var old_xform := Transform2D.IDENTITY
-	var rad := deg_to_rad(tilt_deg)
-	c.draw_set_transform(center, rad, Vector2.ONE)
-
-	var hw := sz.x * 0.5
-	var hh := sz.y * 0.5
-	var rim := Color("#233247", alpha)
-	var wall_col := Color("#efd8b3", alpha).lerp(Color("#707ca8", alpha), cold_p)
-	var floor_col := Color("#c67f45", alpha).lerp(Color("#4c567e", alpha), cold_p)
-	var glass_tint := Color(0.68, 0.88, 1.0, 0.24 * alpha)
-
-	# Outer glass case & interior walls matching Bedroom.gd!
-	c.draw_rect(Rect2(-hw, -hh, sz.x, sz.y), wall_col)
-	c.draw_rect(Rect2(-hw, 6.0, sz.x, hh - 6.0), floor_col)
-	c.draw_line(Vector2(-hw, 6.0), Vector2(hw, 6.0), Color("#59321b", alpha), 2.0)
-
-	# Tiny bedroom props inside miniature (matching Bedroom.gd! Slide inside when tilting!)
-	var sx := clampf(-slide_x, -16.0, 16.0)
-	# Tiny door left, notice board & window right
-	c.draw_rect(Rect2(-hw + 10.0, -hh + 12.0, 14.0, hh - 6.0), Color("#6e4427", alpha))
-	c.draw_rect(Rect2(10.0, -hh + 12.0, 16.0, 12.0), Color("#916238", alpha))
-	c.draw_rect(Rect2(hw - 26.0, -hh + 10.0, 16.0, 20.0), Color(0.95, 0.90, 0.65, alpha).lerp(Color(0.55, 0.64, 0.95, alpha), cold_p))
-
-	# Tiny sliding bed + nightstand + lamp + dresser!
-	c.draw_rect(Rect2(-hw + 24.0 + sx, -2.0, 28.0, 22.0), Color("#7f8948", alpha))
-	c.draw_rect(Rect2(-hw + 24.0 + sx, 10.0, 28.0, 14.0), Color("#d7c3a1", alpha))
-	c.draw_rect(Rect2(-6.0 + sx * 0.7, 2.0, 12.0, 14.0), Color("#c2894f", alpha))
-	c.draw_circle(Vector2(0.0 + sx * 0.7, -2.0), 4.0, Color("#ffe388", alpha))
-	c.draw_rect(Rect2(hw - 30.0 + sx * 0.8, 2.0, 22.0, 16.0), Color("#d5b68f", alpha))
-
-	# Beveled glass panes & diagonal specular reflection streaks + wooden base
-	c.draw_rect(Rect2(-hw, -hh, sz.x, sz.y), glass_tint)
-	c.draw_colored_polygon(PackedVector2Array([Vector2(-hw + 6.0, -hh + 4.0), Vector2(-hw + 22.0, -hh + 4.0), Vector2(-hw + 6.0, hh - 8.0)]), Color(1.0, 1.0, 1.0, 0.22 * alpha))
-	c.draw_colored_polygon(PackedVector2Array([Vector2(hw - 22.0, -hh + 4.0), Vector2(hw - 8.0, -hh + 4.0), Vector2(hw - 26.0, hh - 6.0)]), Color(1.0, 1.0, 1.0, 0.14 * alpha))
-	c.draw_rect(Rect2(-hw, -hh, sz.x, sz.y), rim, false, 2.5)
-	c.draw_rect(Rect2(-hw - 3.0, hh - 4.0, sz.x + 6.0, 8.0), Color("#734525", alpha))
-	c.draw_rect(Rect2(-hw - 3.0, hh - 4.0, sz.x + 6.0, 8.0), Color("#26150b", alpha), false, 2.0)
-
-	c.draw_set_transform_matrix(old_xform)
-
-
-func _draw_kneeling_girl_side(c: Node2D, base: Vector2, hand_pos: Vector2, reach_p: float) -> void:
-	# Side-angle kneeling Girl matching girl.png's colors (yellow cropped jacket, dark blue pants, twin buns + headband)
-	var outline := Color("#1c1518")
-	var skin := Color("#ffe0c4")
-	var hair := Color("#362018")
-	var yellow := Color("#ffd126")
-	var navy := Color("#232a3c")
-	var belt := Color("#784826")
-	var red_accent := Color("#d94c38")
-
-	var bx := base.x
-	var by := base.y
-	var lean := -reach_p * 14.0
-
-	# Kneeling dark-blue baggy legs + red stripe + yellow sneaker behind
-	c.draw_rect(Rect2(bx - 12.0, by - 22.0, 56.0, 22.0), navy)
-	c.draw_rect(Rect2(bx - 12.0, by - 22.0, 56.0, 22.0), outline, false, 2.0)
-	c.draw_rect(Rect2(bx + 18.0, by - 12.0, 24.0, 4.0), red_accent)
-	c.draw_rect(Rect2(bx + 42.0, by - 12.0, 14.0, 12.0), yellow) # sneaker
-	c.draw_rect(Rect2(bx + 42.0, by - 12.0, 14.0, 12.0), outline, false, 1.5)
-
-	# Torso & brown belt leaning slightly forward
-	var shoulder := Vector2(bx + 6.0 + lean, by - 58.0)
-	c.draw_rect(Rect2(shoulder.x - 10.0, shoulder.y, 28.0, 36.0), yellow)
-	c.draw_rect(Rect2(shoulder.x - 10.0, shoulder.y, 28.0, 36.0), outline, false, 2.0)
-	c.draw_rect(Rect2(shoulder.x - 10.0, shoulder.y + 30.0, 28.0, 6.0), belt)
-
-	# Head & twin hair buns + checkered headband
-	var head := shoulder + Vector2(-4.0, -28.0)
-	c.draw_rect(Rect2(head.x, head.y, 26.0, 26.0), skin)
-	c.draw_rect(Rect2(head.x + 8.0, head.y - 4.0, 22.0, 28.0), hair) # back hair
-	c.draw_rect(Rect2(head.x - 2.0, head.y - 4.0, 24.0, 10.0), hair) # bangs
-	c.draw_circle(head + Vector2(14.0, -7.0), 8.0, hair) # hair bun
-	c.draw_rect(Rect2(head.x + 1.0, head.y - 2.0, 22.0, 5.0), Color("#eceef5")) # headband
-	c.draw_rect(Rect2(head.x + 6.0, head.y - 2.0, 5.0, 5.0), Color("#252834"))
-	c.draw_rect(Rect2(head.x + 16.0, head.y - 2.0, 5.0, 5.0), Color("#252834"))
-	c.draw_rect(Rect2(head.x + 3.0, head.y + 11.0, 4.0, 5.0), Color("#3885c7")) # eye focused left under bed
-
-	# Reaching arms (yellow jacket sleeves extending all the way to grip box!)
-	var arm_pts := PackedVector2Array([
-		shoulder + Vector2(2.0, 10.0),
-		hand_pos + Vector2(10.0, -6.0),
-		hand_pos + Vector2(10.0, 8.0),
-		shoulder + Vector2(8.0, 22.0),
-	])
-	c.draw_colored_polygon(arm_pts, yellow)
-	c.draw_polyline(arm_pts + PackedVector2Array([arm_pts[0]]), outline, 2.0)
-	c.draw_rect(Rect2(hand_pos.x, hand_pos.y - 5.0, 12.0, 11.0), skin)
-	c.draw_rect(Rect2(hand_pos.x, hand_pos.y - 5.0, 12.0, 11.0), outline, false, 1.5)
-
-
-func _draw_closeup_cat(c: Node2D, base: Vector2, look_left: bool) -> void:
-	var dir := -1.0 if look_left else 1.0
-	var fur := Color("#eaa574")
-	var cream := Color("#fde1ca")
-	var stripe := Color("#8a4a24")
-	var outline := Color("#2c160b")
-
-	var x := base.x
-	var y := base.y
-	# Tail curled up behind
-	c.draw_rect(Rect2(x - dir * 24.0, y - 34.0, 8.0, 24.0), fur)
-	c.draw_rect(Rect2(x - dir * 24.0, y - 34.0, 8.0, 24.0), outline, false, 1.5)
-	# Body & chest
-	c.draw_rect(Rect2(x - 16.0, y - 24.0, 32.0, 24.0), fur)
-	c.draw_rect(Rect2(x - 10.0, y - 20.0, 16.0, 18.0), cream)
-	c.draw_rect(Rect2(x - 16.0, y - 24.0, 32.0, 24.0), outline, false, 2.0)
-	# Head & triangular ears
-	c.draw_rect(Rect2(x - 15.0, y - 46.0, 30.0, 24.0), fur)
-	c.draw_colored_polygon(PackedVector2Array([Vector2(x - 14.0, y - 46.0), Vector2(x - 10.0, y - 58.0), Vector2(x - 3.0, y - 46.0)]), stripe)
-	c.draw_colored_polygon(PackedVector2Array([Vector2(x + 3.0, y - 46.0), Vector2(x + 10.0, y - 58.0), Vector2(x + 14.0, y - 46.0)]), stripe)
-	c.draw_rect(Rect2(x - 15.0, y - 46.0, 30.0, 24.0), outline, false, 2.0)
-	# Big dark eyes & pink cheeks
-	c.draw_rect(Rect2(x - 9.0, y - 38.0, 4.0, 6.0), Color("#1e2030"))
-	c.draw_rect(Rect2(x + 3.0, y - 38.0, 4.0, 6.0), Color("#1e2030"))
-	c.draw_rect(Rect2(x - 12.0, y - 31.0, 4.0, 2.0), Color("#e58a8c"))
-	c.draw_rect(Rect2(x + 6.0, y - 31.0, 4.0, 2.0), Color("#e58a8c"))
-
-
-func _draw_pov_hand(c: Node2D, pos: Vector2, is_left: bool, rot_rad: float) -> void:
-	var old_xform := Transform2D.IDENTITY
-	c.draw_set_transform(pos, rot_rad, Vector2.ONE)
-	var side := -1.0 if is_left else 1.0
-	var outline := Color("#23191d")
-	# Yellow cropped jacket sleeve + navy cuff + hand
-	c.draw_rect(Rect2(side * 26.0 - 24.0, -8.0, 48.0, 22.0), Color("#ffd126"))
-	c.draw_rect(Rect2(side * 26.0 - 24.0, -8.0, 48.0, 22.0), outline, false, 2.0)
-	c.draw_rect(Rect2(side * 4.0 - 5.0, -7.0, 10.0, 20.0), Color("#232a3c"))
-	c.draw_rect(Rect2(-10.0, -6.0, 20.0, 16.0), Color("#ffe0c4"))
-	c.draw_rect(Rect2(-10.0, -6.0, 20.0, 16.0), outline, false, 2.0)
-	c.draw_set_transform_matrix(old_xform)
 
 
 func _draw_skip_ring() -> void:
