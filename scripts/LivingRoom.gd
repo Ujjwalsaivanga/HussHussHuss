@@ -115,11 +115,24 @@ func _ready() -> void:
 	if _torch_tex_4 == null:
 		_missing_assets.append("res://assets/items/torch_4.png")
 
+	var gs := _get_game_state()
+	var launch_after_box := false
+	if not Engine.has_meta("used_after_box") and "--after-box" in OS.get_cmdline_user_args():
+		Engine.set_meta("used_after_box", true)
+		launch_after_box = true
+		if gs != null:
+			gs.lamp_puzzle_solved = true
+			gs.torch_collected = true
+			gs.torch_lit = true
+			gs.miniature_double_seen = true
+			gs.box_collected = false
+			gs.cart_placed = true
+			gs.story_step = 4
+
 	_setup_room_common()
 	if player != null:
 		player.set_darkness_light_enabled(false)
 
-	var gs := _get_game_state()
 	if gs != null and not gs.story_step_changed.is_connected(_on_story_step_changed):
 		gs.story_step_changed.connect(_on_story_step_changed)
 	if gs != null and int(gs.story_step) >= 4:
@@ -128,7 +141,13 @@ func _ready() -> void:
 	_spawn_world_torch()
 	_setup_light_panel()
 	_setup_cupboard_box()
-	if gs != null and String(gs.spawn_tag) == "at_box":
+	if launch_after_box:
+		_jump_to_cupboard_box()
+		if _cupboard_box_top != null:
+			_cupboard_box_top.visible = false
+		set_modal_open(true)
+		call_deferred("_on_box_video_finished")
+	elif gs != null and String(gs.spawn_tag) == "at_box":
 		gs.spawn_tag = ""
 		_jump_to_cupboard_box()
 	elif gs != null and bool(gs.miniature_double_seen) and not bool(gs.box_collected) and not bool(gs.sink_leak_active) and not bool(gs.hide_seek_done):

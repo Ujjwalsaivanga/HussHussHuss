@@ -1110,6 +1110,7 @@ func _combine_dreamcatcher(gs: Node) -> bool:
 	gs.say("Girl", "Joined the crimson tassel with Mom's dreamcatcher! The whole dreamcatcher is ready!")
 	if _bag_panel != null:
 		_bag_panel.visible = false
+	_open_item_inspect_modal("dreamcatcher_riddle")
 	return true
 
 
@@ -1216,6 +1217,13 @@ func _get_note_riddle_info(kind: String) -> Dictionary:
 				"title": "Fridge Note",
 				"text": String(gs.get("SINK_NOTE_TEXT")) if gs != null else "",
 				"ink": Color("#243040"),
+				"stain": false,
+			}
+		"dreamcatcher_riddle":
+			return {
+				"title": "Woven Charm Riddle",
+				"text": String(gs.get("DREAMCATCHER_RIDDLE_TEXT")) if gs != null else "",
+				"ink": Color("#2b1c26"),
 				"stain": false,
 			}
 	return {}

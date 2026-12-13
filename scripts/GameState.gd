@@ -17,6 +17,7 @@ const BOX_RIDDLE_TEXT := "High above the cupboard where old memories are kept,\n
 const WET_NOTE_TEXT := "Look behind the memories you pinned beside your bed.\nTwo frames, one truth.\nFind what changed, and see what was hiding."
 const SINK_NOTE_TEXT := "Hot rises, so Red looks to the sky.\nCold sinks, so Blue looks to the ground.\nGreen goes with the flow,\nand the flow runs to the right."
 const CODE_PAPER_TEXT := "Seven, three, nine, two —\nfour inked digits hidden beneath the blue-checkered cloth.\nCarry me upstairs to the case that has travelled far.\n7392 opens the lock."
+const DREAMCATCHER_RIDDLE_TEXT := "The glass is shattered, the cage is bare,\nSomething unseen now walks the air.\nHang the woven charm upon your bedroom wall—\nBefore the shadow claims the hall."
 
 const ROOM_SCENES := {
 	"attic": "res://scenes/Attic.tscn",

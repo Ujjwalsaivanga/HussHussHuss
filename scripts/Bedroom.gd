@@ -1011,7 +1011,7 @@ func _setup_post_hide_seek_bedroom() -> void:
 func _announce_empty_miniature_enter() -> void:
 	var gs := _get_game_state()
 	if gs != null and bool(gs.hide_seek_done) and not bool(gs.dreamcatcher_hung) and not bool(gs.drawer_opened):
-		gs.say("Girl", "The miniature... it's empty.")
+		gs.say("Dreamcatcher Riddle", String(gs.get("DREAMCATCHER_RIDDLE_TEXT")))
 
 
 func _draw_crash_mess() -> void:
