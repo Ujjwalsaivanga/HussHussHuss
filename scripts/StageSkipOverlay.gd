@@ -173,8 +173,8 @@ func _build_ui() -> void:
 	_stage_buttons.clear()
 	for idx in range(STAGES.size()):
 		# Pair left column (0..7) with right column (8..15) visually row-by-row
-		var row := idx / 2
-		var col := idx % 2
+		var row := idx >> 1
+		var col := idx & 1
 		var stage_idx := row + col * 8
 		var st: Dictionary = STAGES[stage_idx]
 		var btn := Button.new()
@@ -236,17 +236,21 @@ func jump_to_stage(stage_id: String) -> void:
 		_panel.visible = false
 	tree.paused = false
 
+	var flk := get_node_or_null("/root/FlickerManager")
+	if flk != null and flk.has_method("stop_flicker"):
+		flk.call("stop_flicker", 0.0)
+
 	var am := get_node_or_null("/root/AudioManager")
 	if am != null and am.has_method("stop_all_audio_for_ending"):
 		am.call("stop_all_audio_for_ending")
 
-	var hs := HideAndSeekController.get_or_create(tree)
-	if hs != null:
-		hs.force_reset_for_stage_skip(false)
+	var hs_existing := tree.root.get_node_or_null("HideAndSeekController") as HideAndSeekController if tree.root != null else null
+	if hs_existing != null:
+		hs_existing.force_reset_for_stage_skip(false)
 
-	var fc := FinalChaseController.get_or_create(tree)
-	if fc != null and fc.has_method("force_reset_for_stage_skip"):
-		fc.call("force_reset_for_stage_skip")
+	var fc_existing := tree.root.get_node_or_null("FinalChaseController") as FinalChaseController if tree.root != null else null
+	if fc_existing != null and fc_existing.has_method("force_reset_for_stage_skip"):
+		fc_existing.call("force_reset_for_stage_skip")
 
 	if am != null and am.has_method("PlaySFX"):
 		am.call("PlaySFX", "ui", "interact")
@@ -377,6 +381,7 @@ func jump_to_stage(stage_id: String) -> void:
 				am.call("PlayMusic", "unsettling")
 			gs.call("change_room", "bedroom", "at_merge")
 		"hide_seek":
+			var hs_start := HideAndSeekController.get_or_create(tree)
 			gs.set("lamp_puzzle_solved", true)
 			gs.set("miniature_double_seen", true)
 			gs.set("sink_fixed", true)
@@ -395,11 +400,11 @@ func jump_to_stage(stage_id: String) -> void:
 			if am != null and am.has_method("PlayMusic"):
 				am.call("PlayMusic", "unsettling")
 			gs.call("change_room", "bedroom", "after_hide_seek")
-			if hs != null:
-				hs.call_deferred("start_sequence", true)
+			if hs_start != null:
+				hs_start.call_deferred("start_sequence", true)
 		"after_hs_dream":
-			if hs != null:
-				hs.force_reset_for_stage_skip(true)
+			if hs_existing != null:
+				hs_existing.force_reset_for_stage_skip(true)
 			gs.set("lamp_puzzle_solved", true)
 			gs.set("miniature_double_seen", true)
 			gs.set("sink_fixed", true)
@@ -423,8 +428,8 @@ func jump_to_stage(stage_id: String) -> void:
 				am.call("PlayMusic", "tension")
 			gs.call("change_room", "bedroom", "after_hide_seek")
 		"drawer_key":
-			if hs != null:
-				hs.force_reset_for_stage_skip(true)
+			if hs_existing != null:
+				hs_existing.force_reset_for_stage_skip(true)
 			gs.set("lamp_puzzle_solved", true)
 			gs.set("miniature_double_seen", true)
 			gs.set("sink_fixed", true)
@@ -448,12 +453,14 @@ func jump_to_stage(stage_id: String) -> void:
 				am.call("PlayMusic", "tension")
 			gs.call("change_room", "bedroom", "at_drawer")
 		"chase_bedroom":
-			if hs != null:
-				hs.force_reset_for_stage_skip(true)
-			if fc != null and fc.has_method("trigger_debug_b_chase"):
-				fc.call("trigger_debug_b_chase")
+			if hs_existing != null:
+				hs_existing.force_reset_for_stage_skip(true)
+			var fc_b := FinalChaseController.get_or_create(tree)
+			if fc_b != null and fc_b.has_method("trigger_debug_b_chase"):
+				fc_b.call("trigger_debug_b_chase")
 		"chase_kitchen":
-			if hs != null:
-				hs.force_reset_for_stage_skip(true)
-			if fc != null and fc.has_method("trigger_debug_l_last_escape"):
-				fc.call("trigger_debug_l_last_escape")
+			if hs_existing != null:
+				hs_existing.force_reset_for_stage_skip(true)
+			var fc_k := FinalChaseController.get_or_create(tree)
+			if fc_k != null and fc_k.has_method("trigger_debug_l_last_escape"):
+				fc_k.call("trigger_debug_l_last_escape")

@@ -36,6 +36,8 @@ func _run() -> void:
 	_assert(not bool(overlay.get("_menu_open")) and not paused, "Closing StageSkipOverlay should unpause tree")
 
 	var expected := [
+		{"id": "intro", "room": "attic", "step": 0},
+		{"id": "chase_bedroom", "room": "bedroom", "step": 11},
 		{"id": "attic", "room": "attic", "step": 0},
 		{"id": "living_fire", "room": "living", "step": 0},
 		{"id": "lamp_seesaw", "room": "bedroom", "step": 2},
@@ -48,7 +50,6 @@ func _run() -> void:
 		{"id": "merge_dc", "room": "bedroom", "step": 8},
 		{"id": "after_hs_dream", "room": "bedroom", "step": 10},
 		{"id": "drawer_key", "room": "bedroom", "step": 10},
-		{"id": "chase_bedroom", "room": "bedroom", "step": 11},
 		{"id": "chase_kitchen", "room": "kitchen", "step": 11},
 		{"id": "hide_seek", "room": "bedroom", "step": 8},
 		{"id": "intro", "room": "attic", "step": 0},

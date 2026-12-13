@@ -262,7 +262,8 @@ func force_reset_for_stage_skip(mark_done: bool = false) -> void:
 		_cutscene_layer.visible = false
 	if _video_stream_player != null and _video_stream_player.is_playing():
 		_video_stream_player.stop()
-	var am := get_node_or_null("/root/AudioManager")
+	var ml := Engine.get_main_loop() as SceneTree
+	var am: Node = get_node_or_null("/root/AudioManager") if is_inside_tree() else (ml.root.get_node_or_null("AudioManager") if ml != null and ml.root != null else null)
 	if am != null and am.has_method("SetMusicLinearDuck"):
 		am.SetMusicLinearDuck(1.0, 0.05)
 

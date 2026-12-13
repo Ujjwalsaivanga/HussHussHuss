@@ -162,15 +162,24 @@ func _ready() -> void:
 
 
 func _gs() -> Node:
-	return get_node_or_null("/root/GameState")
+	if is_inside_tree():
+		return get_node_or_null("/root/GameState")
+	var ml := Engine.get_main_loop() as SceneTree
+	return ml.root.get_node_or_null("GameState") if ml != null and ml.root != null else null
 
 
 func _am() -> Node:
-	return get_node_or_null("/root/AudioManager")
+	if is_inside_tree():
+		return get_node_or_null("/root/AudioManager")
+	var ml := Engine.get_main_loop() as SceneTree
+	return ml.root.get_node_or_null("AudioManager") if ml != null and ml.root != null else null
 
 
 func _flk() -> Node:
-	return get_node_or_null("/root/FlickerManager")
+	if is_inside_tree():
+		return get_node_or_null("/root/FlickerManager")
+	var ml := Engine.get_main_loop() as SceneTree
+	return ml.root.get_node_or_null("FlickerManager") if ml != null and ml.root != null else null
 
 
 func _get_active_room() -> Node:
@@ -1515,7 +1524,9 @@ func _on_play_again_pressed() -> void:
 
 func _reset_all_overlays() -> void:
 	_pause_open = false
-	get_tree().paused = false
+	var tree := get_tree() if is_inside_tree() else (Engine.get_main_loop() as SceneTree)
+	if tree != null:
+		tree.paused = false
 	if _pause_layer != null:
 		_pause_layer.visible = false
 	if _fx_layer != null:
