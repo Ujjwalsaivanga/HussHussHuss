@@ -20,14 +20,15 @@ const CENTER := Vector2(320.0, 180.0)
 const SKIP_HOLD_SEC := 0.85
 
 # Beat durations
-const T_ESTABLISH := 2.45
-const T_PULL_AND_OPEN := 3.55
-const T_MINI_SELF_TILT := 2.55
-const T_WORLD_TILT := 2.05
-const T_FLOOR_SPLIT := 1.40
-const T_FALLING := 1.65
-const T_ATTIC_LANDING := 1.95
-const T_ATTIC_REVEAL := 3.05
+const T_ESTABLISH := 4.10
+const T_PULL_AND_OPEN := 5.60
+const T_MINI_SELF_TILT := 3.80
+const T_WORLD_TILT := 3.20
+const T_FLOOR_SPLIT := 2.30
+const T_FALLING := 1.85
+const T_ATTIC_LANDING := 2.95
+const T_ATTIC_REVEAL := 4.20
+const DLG_CHARS_PER_SEC := 26.0
 
 var _tex := {}
 var _missing_assets: Array[String] = []
@@ -1158,7 +1159,7 @@ func _process(delta: float) -> void:
 
 	# Typewriter text progression + bouncing cursor
 	if _dlg_chars_shown < float(_dlg_full_text.length()):
-		_dlg_chars_shown = minf(_dlg_chars_shown + dt * 58.0, float(_dlg_full_text.length()))
+		_dlg_chars_shown = minf(_dlg_chars_shown + dt * DLG_CHARS_PER_SEC, float(_dlg_full_text.length()))
 		_dlg_text_lbl.text = _dlg_full_text.substr(0, int(_dlg_chars_shown))
 		_dlg_cursor.modulate.a = 0.25
 	else:
@@ -1245,7 +1246,7 @@ func _process(delta: float) -> void:
 						sa.on_box_open()
 					_card_title.text = "FOUND SOMETHING INSIDE!"
 					_say("Girl", "Wait... inside this old box...")
-				if not _card_mini_lift_sfx_done and _card_t >= 1.05:
+				if not _card_mini_lift_sfx_done and _card_t >= 1.55:
 					_card_mini_lift_sfx_done = true
 					if sa != null and sa.has_method("on_chit_revealed"):
 						sa.on_chit_revealed()
@@ -1350,8 +1351,8 @@ func _process(delta: float) -> void:
 			_attic_pivot.scale = Vector2(1.0, sy)
 			_attic_pivot.rotation_degrees = sin(smooth_p * PI) * 5.0
 			_step_dust(dt)
-			if _beat_t >= 2.45:
-				_fade_alpha = clampf((_beat_t - 2.45) / 0.55, 0.0, 1.0)
+			if _beat_t >= 3.60:
+				_fade_alpha = clampf((_beat_t - 3.60) / 0.55, 0.0, 1.0)
 				_wipe_fx.queue_redraw()
 			if _beat_t >= T_ATTIC_REVEAL:
 				_enter_beat(Beat.DONE)
