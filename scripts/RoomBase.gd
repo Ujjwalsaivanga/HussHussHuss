@@ -462,9 +462,19 @@ func _setup_room_common() -> void:
 		_hide_seek_modulate.name = "HideSeekModulate"
 		_hide_seek_modulate.color = Color.WHITE
 		add_child(_hide_seek_modulate)
+	var flk := get_node_or_null("/root/FlickerManager")
+	if flk != null and flk.has_method("register_flickerable"):
+		if _hide_seek_modulate != null:
+			flk.call("register_flickerable", _hide_seek_modulate, {"kind": "modulate", "room": room_id})
+		var dark_mod := get_node_or_null("DarknessModulate")
+		if dark_mod != null:
+			flk.call("register_flickerable", dark_mod, {"kind": "modulate", "room": room_id})
 	var hs := HideAndSeekController.get_or_create(get_tree())
 	if hs != null:
 		hs.call_deferred("on_room_entered", self)
+	var fc := FinalChaseController.get_or_create(get_tree())
+	if fc != null:
+		fc.call_deferred("on_room_entered", self)
 
 	_refresh_inventory_slot()
 	_update_y_sort()
@@ -855,9 +865,19 @@ func _on_held_item_changed_hud(_item_id: String) -> void:
 		_hide_seek_modulate.name = "HideSeekModulate"
 		_hide_seek_modulate.color = Color.WHITE
 		add_child(_hide_seek_modulate)
+	var flk := get_node_or_null("/root/FlickerManager")
+	if flk != null and flk.has_method("register_flickerable"):
+		if _hide_seek_modulate != null:
+			flk.call("register_flickerable", _hide_seek_modulate, {"kind": "modulate", "room": room_id})
+		var dark_mod := get_node_or_null("DarknessModulate")
+		if dark_mod != null:
+			flk.call("register_flickerable", dark_mod, {"kind": "modulate", "room": room_id})
 	var hs := HideAndSeekController.get_or_create(get_tree())
 	if hs != null:
 		hs.call_deferred("on_room_entered", self)
+	var fc := FinalChaseController.get_or_create(get_tree())
+	if fc != null:
+		fc.call_deferred("on_room_entered", self)
 
 	_refresh_inventory_slot()
 
@@ -1339,10 +1359,12 @@ func _process(delta: float) -> void:
 			if _dialogue_timer <= 0.0:
 				_dialogue_panel.visible = false
 
-	_flicker_sfx_timer -= dt
-	if _flicker_sfx_timer <= 0.0:
-		_flicker_sfx_timer = 180.0
-		_play_sfx("world", "light_flicker")
+	var gs_chk := _get_game_state()
+	if gs_chk == null or not bool(gs_chk.get("chase_active")):
+		_flicker_sfx_timer -= dt
+		if _flicker_sfx_timer <= 0.0:
+			_flicker_sfx_timer = 180.0
+			_play_sfx("world", "light_flicker")
 
 	if _shake_timer > 0.0 and cam != null:
 		_shake_timer = maxf(0.0, _shake_timer - dt)
@@ -1381,6 +1403,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_close_item_inspect_modal()
 			get_viewport().set_input_as_handled()
 		return
+	var fc := FinalChaseController.get_or_create(get_tree())
+	if fc != null and fc.is_blocking_sequence():
+		return
 	var debug_cutscene_key: bool = event is InputEventKey and (event as InputEventKey).keycode == KEY_V
 	if _modal_open and not debug_cutscene_key:
 		return
@@ -1390,6 +1415,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_start_warning_cutscene(true)
 			return
 		if event.keycode == KEY_B:
+			if event.shift_pressed:
+				_toggle_bag_panel()
+			elif fc != null:
+				fc.trigger_debug_b_chase()
+			return
+		if event.keycode == KEY_I:
 			_toggle_bag_panel()
 			return
 		if event.keycode == KEY_ESCAPE and _bag_panel != null and _bag_panel.visible:
@@ -1400,6 +1431,12 @@ func _unhandled_input(event: InputEvent) -> void:
 				_dialogue_panel.visible = false
 				_play_sfx("ui", "interact")
 				return
+			if event.keycode == KEY_SPACE and gs != null and bool(gs.get("chase_active")) and player != null:
+				var inter := _get_room_interactable()
+				if String(inter.get("type", "")) != "cart":
+					if player.start_hop():
+						get_viewport().set_input_as_handled()
+						return
 		if event.keycode == KEY_E:
 			var custom := _get_room_interactable()
 			if not custom.is_empty():
@@ -1579,6 +1616,8 @@ func _handle_room_click(room_local_pos: Vector2) -> void:
 	if _on_room_click_custom(room_local_pos):
 		return
 	var gs := _get_game_state()
+	if gs != null and bool(gs.get("chase_active")):
+		return
 	for entry in _exit_areas:
 		var area: Area2D = entry["area"]
 		var data: Dictionary = entry["data"]
@@ -1593,6 +1632,74 @@ func _handle_room_click(room_local_pos: Vector2) -> void:
 
 func _get_room_interactable() -> Dictionary:
 	return {}
+
+
+func spawn_chase_obstacle(pos: Vector2, tex: Texture2D, col_size: Vector2, hoppable: bool, rot_deg: float = 0.0, fallback_col: Color = Color("#6b4a33"), target_size: Vector2 = Vector2(28.0, 26.0)) -> StaticBody2D:
+	if room_world == null:
+		return null
+	var body := StaticBody2D.new()
+	body.name = "ChaseObs_%d_%d" % [int(pos.x), int(pos.y)]
+	body.position = pos
+	body.collision_layer = 8 if hoppable else 1
+	body.collision_mask = 0
+	body.add_to_group("chase_obstacle")
+	body.set_meta("hoppable", hoppable)
+	body.set_meta("half_extents", col_size * 0.5)
+
+	var shadow := Sprite2D.new()
+	shadow.z_index = -3
+	shadow.texture = Player._create_oval_shadow_tex(int(maxf(20.0, col_size.x * 1.1)), 10, 0.34)
+	body.add_child(shadow)
+
+	var spr := Sprite2D.new()
+	spr.texture = tex if tex != null else Player._create_placeholder_tex(int(target_size.x), int(target_size.y), fallback_col)
+	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	spr.rotation = deg_to_rad(rot_deg)
+	var sc := minf(target_size.x / maxf(1.0, float(spr.texture.get_width())), target_size.y / maxf(1.0, float(spr.texture.get_height())))
+	spr.scale = Vector2(sc, sc)
+	spr.position = Vector2(0.0, -target_size.y * 0.42)
+	var mat := _make_outline_mat()
+	mat.set_shader_parameter("outline_color", Color(1.0, 0.25, 0.25, 0.90) if hoppable else Color(0.85, 0.14, 0.16, 0.72))
+	mat.set_shader_parameter("outline_alpha", 0.72)
+	spr.material = mat
+	body.add_child(spr)
+
+	var col := CollisionShape2D.new()
+	var sh := RectangleShape2D.new()
+	sh.size = col_size
+	col.shape = sh
+	col.position = Vector2(0.0, -col_size.y * 0.5)
+	body.add_child(col)
+
+	var flk := get_node_or_null("/root/FlickerManager")
+	if flk != null and flk.has_method("register_flickerable"):
+		flk.call("register_flickerable", spr, {"kind": "outline", "room": room_id})
+
+	room_world.add_child(body)
+	register_sort_entity(body)
+	return body
+
+
+func spawn_exit_glow_marker(pos: Vector2, sz: Vector2, label_col: Color = Color(1.0, 0.78, 0.36, 0.42)) -> Node2D:
+	if room_world == null:
+		return null
+	var g := Node2D.new()
+	g.name = "ChaseExitGlow_%d" % int(pos.x)
+	g.position = pos
+	g.z_as_relative = false
+	g.z_index = 14
+	var mat := CanvasItemMaterial.new()
+	mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	g.material = mat
+	g.draw.connect(func() -> void:
+		g.draw_rect(Rect2(-sz * 0.5, sz), label_col)
+		g.draw_rect(Rect2(-sz * 0.5, sz), Color(label_col.r, label_col.g, label_col.b, 0.85), false, 1.5)
+	)
+	var flk := get_node_or_null("/root/FlickerManager")
+	if flk != null and flk.has_method("register_flickerable"):
+		flk.call("register_flickerable", g, {"kind": "exit_glow", "room": room_id})
+	room_world.add_child(g)
+	return g
 
 
 func _make_outline_mat() -> ShaderMaterial:

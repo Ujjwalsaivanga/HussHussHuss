@@ -19,6 +19,7 @@ config/features=PackedStringArray("4.8", "GL Compatibility")
 AudioManager="*res://src/audio/AudioManager.gd"
 StoryAudio="*res://src/audio/StoryAudio.gd"
 GameState="*res://scripts/GameState.gd"
+FlickerManager="*res://scripts/FlickerManager.gd"
 
 [display]
 

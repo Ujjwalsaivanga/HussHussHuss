@@ -6,6 +6,7 @@ const SINK_INTERACT_POS := Vector2(478.0, 198.0)
 const FRIDGE_NOTE_POS := Vector2(168.0, 143.0)
 const CLOTH_POS := Vector2(414.0, 123.0)
 const CLOTH_INTERACT_POS := Vector2(414.0, 206.0)
+const BACK_DOOR_POS := Vector2(598.0, 236.0)
 const INTERACT_RADIUS := 64.0
 const PAPER_POS := CLOTH_POS
 const PUDDLE_POS := Vector2(478.0, 190.0)
@@ -38,6 +39,10 @@ var _sink_fixed_pending: bool = false
 var _pending_dialogue: String = ""
 var _pending_speaker: String = "Girl"
 var _water_gush_playing: bool = false
+var _chase_setup_done: bool = false
+var _chase_back_door_node: Node2D
+var _chase_escape_light_node: Node2D
+var _chase_unlock_pct: float = 0.0
 
 
 func _ready() -> void:
@@ -398,6 +403,11 @@ func _is_near(local_pos: Vector2) -> bool:
 func _get_room_interactable() -> Dictionary:
 	if _modal_open or player == null:
 		return {}
+	var gs_ch := _get_game_state()
+	if gs_ch != null and bool(gs_ch.get("chase_active")) and FinalChaseController.ESCAPE_DOOR == "kitchen_back":
+		if player.global_position.distance_to(room_world.to_global(BACK_DOOR_POS)) <= 52.0:
+			return {"type": "chase_back_door", "label": "E - Unlock"}
+		return {}
 	if not _is_sink_fixed() and _is_near(SINK_INTERACT_POS):
 		return {"type": "sink", "label": "E: inspect the leaking sink"}
 	if _is_near(FRIDGE_NOTE_POS):
@@ -411,6 +421,10 @@ func _get_room_interactable() -> Dictionary:
 
 func _on_room_interact(data: Dictionary) -> void:
 	match String(data.get("type", "")):
+		"chase_back_door":
+			var fc := get_node_or_null("/root/FinalChaseController") as FinalChaseController
+			if fc != null:
+				fc.begin_escape_door_unlock(self)
 		"sink":
 			_open_sink_panel()
 		"fridge_note":
@@ -695,6 +709,44 @@ func _stop_loop_sfx(category: String, clip: String) -> void:
 	var audio := get_node_or_null("/root/AudioManager")
 	if audio != null and audio.has_method("StopLoopSFX"):
 		audio.StopLoopSFX(category, clip)
+
+
+func setup_chase_room_props() -> void:
+	if _chase_setup_done or room_world == null or FinalChaseController.ESCAPE_DOOR != "kitchen_back":
+		return
+	_chase_setup_done = true
+	spawn_exit_glow_marker(BACK_DOOR_POS + Vector2(-12.0, -24.0), Vector2(26.0, 54.0), Color(1.0, 0.86, 0.44, 0.34))
+	_chase_back_door_node = Node2D.new()
+	_chase_back_door_node.position = BACK_DOOR_POS
+	_chase_back_door_node.z_as_relative = false
+	_chase_back_door_node.z_index = 230
+	_chase_back_door_node.draw.connect(func() -> void:
+		_chase_back_door_node.draw_rect(Rect2(-8.0, -48.0, 16.0, 48.0), Color("#4a2e1d"))
+		_chase_back_door_node.draw_rect(Rect2(-8.0, -48.0, 16.0, 48.0), Color("#ffd675"), false, 1.5)
+	)
+	room_world.add_child(_chase_back_door_node)
+	var tex_chair := Player._load_tex("res://assets/living/stool.png")
+	spawn_chase_obstacle(Vector2(240.0, 264.0), tex_chair, Vector2(28.0, 14.0), true, 90.0, Color("#8f613f"), Vector2(26.0, 18.0))
+	spawn_chase_obstacle(Vector2(340.0, 194.0), tex_chair, Vector2(36.0, 26.0), false, 0.0, Color("#6e4931"), Vector2(36.0, 34.0))
+	spawn_chase_obstacle(Vector2(420.0, 224.0), tex_chair, Vector2(28.0, 14.0), true, -40.0, Color("#8f613f"), Vector2(26.0, 18.0))
+
+
+func play_front_door_unlock_anim(duration: float = 0.6) -> void:
+	if _chase_back_door_node == null:
+		return
+	var tw := create_tween()
+	tw.tween_property(_chase_back_door_node, "modulate", Color(1.0, 0.92, 0.65), duration)
+
+
+func play_escape_door_light_and_shake() -> void:
+	if _chase_escape_light_node == null and room_world != null:
+		_chase_escape_light_node = Node2D.new()
+		_chase_escape_light_node.position = BACK_DOOR_POS
+		_chase_escape_light_node.z_index = 235
+		_chase_escape_light_node.draw.connect(func() -> void:
+			_chase_escape_light_node.draw_circle(Vector2(-32.0, -20.0), 68.0, Color(1.0, 0.95, 0.72, 0.36))
+		)
+		room_world.add_child(_chase_escape_light_node)
 
 
 func _draw_backdrop(canvas: Node2D) -> void:

@@ -57,6 +57,10 @@ var _crash_mess_node: Node2D
 var _miniature_empty_node: Node2D
 var _key_flicker_timer: float = 0.0
 var _key_flicker_step: float = 0.0
+var _chase_setup_done: bool = false
+var _chase_door_leaf: Node2D
+var _chase_door_handle: Node2D
+var _chase_door_open_pct: float = 0.0
 
 # Suitcase & Lock / Tassel UI
 var _suitcase_body: StaticBody2D
@@ -294,6 +298,10 @@ func _process(delta: float) -> void:
 	_update_hanging_dreamcatcher_sway(dt)
 	_update_drawer_dust(dt)
 	_update_key_reaction_flicker(dt)
+	var fc := get_node_or_null("/root/FinalChaseController") as FinalChaseController
+	if gs != null and bool(gs.get("chase_active")) and fc != null and fc.is_chase_active():
+		if fc.bedroom_door_open and player != null and player.global_position.distance_to(room_world.to_global(DOOR_POS)) <= 30.0:
+			fc.enter_stairs_to_living(self)
 
 
 func _draw_showcase_hint() -> void:
@@ -337,11 +345,18 @@ func _showcase_world_pos() -> Vector2:
 func _get_room_interactable() -> Dictionary:
 	if player == null or _hang_animating:
 		return {}
+	var gs := _get_game_state()
+	if gs != null and bool(gs.get("chase_active")):
+		var fc := get_node_or_null("/root/FinalChaseController") as FinalChaseController
+		if fc != null and player.global_position.distance_to(room_world.to_global(DOOR_POS)) <= 54.0:
+			if not fc.bedroom_door_open:
+				return {"type": "chase_bedroom_door", "label": "E - Open Door"}
+			return {"type": "chase_stairs", "label": "E - Run Downstairs"}
+		return {}
 	if _can_interact_lamp() and player.global_position.distance_to(_lamp_world_pos()) <= LAMP_INTERACT_RADIUS:
 		return {"type": "lamp_puzzle", "label": "E / Click - Use Table Lamp (Counterbalance)"}
 	if _can_inspect_showcase() and player.global_position.distance_to(_showcase_world_pos()) <= SHOWCASE_INTERACT_RADIUS:
 		return {"type": "showcase_double", "label": "E / Click - Inspect Miniature Showcase"}
-	var gs := _get_game_state()
 	if not _can_interact_lamp() and gs != null and bool(gs.dreamcatcher_hung) and player.global_position.distance_to(_drawer_world_pos()) <= DRAWER_INTERACT_RADIUS:
 		return {"type": "drawer", "label": "E: open"}
 	if _can_interact_suitcase() and player.global_position.distance_to(_suitcase_world_pos()) <= SUITCASE_INTERACT_RADIUS:
@@ -381,7 +396,15 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _on_room_interact(data: Dictionary) -> void:
 	var typ := String(data.get("type", ""))
-	if typ == "lamp_puzzle":
+	if typ == "chase_bedroom_door":
+		var fc := get_node_or_null("/root/FinalChaseController") as FinalChaseController
+		if fc != null:
+			fc.open_bedroom_door_chase(self)
+	elif typ == "chase_stairs":
+		var fc2 := get_node_or_null("/root/FinalChaseController") as FinalChaseController
+		if fc2 != null:
+			fc2.enter_stairs_to_living(self)
+	elif typ == "lamp_puzzle":
 		_open_lamp_puzzle()
 	elif typ == "showcase_double":
 		_open_miniature_double_sequence()
@@ -398,6 +421,9 @@ func _on_room_interact(data: Dictionary) -> void:
 func _on_room_click_custom(room_local_pos: Vector2) -> bool:
 	if _hang_animating:
 		return true
+	var gs_chase := _get_game_state()
+	if gs_chase != null and bool(gs_chase.get("chase_active")):
+		return false
 	var hook_rect := Rect2(DREAMCATCHER_NAIL_LOCAL - Vector2(18.0, 14.0), Vector2(36.0, 56.0))
 	if hook_rect.has_point(room_local_pos):
 		var gs_h := _get_game_state()
@@ -1290,6 +1316,83 @@ func _update_key_reaction_flicker(dt: float) -> void:
 		_key_flicker_step = randf_range(0.05, 0.13)
 		var energy := randf_range(0.28, 0.65) if randf() < 0.5 else randf_range(0.85, 1.0)
 		set_hide_seek_room_light(energy, true)
+
+
+func setup_chase_room_props() -> void:
+	if _chase_setup_done or room_world == null:
+		return
+	_chase_setup_done = true
+	var flk := get_node_or_null("/root/FlickerManager")
+	if flk != null and flk.has_method("register_flickerable"):
+		if _hanging_glow != null:
+			flk.call("register_flickerable", _hanging_glow, {"kind": "light", "room": "bedroom"})
+		if _lamp_sprite != null:
+			flk.call("register_flickerable", _lamp_sprite, {"kind": "lamp", "room": "bedroom"})
+		if _notice_board_sprite != null:
+			flk.call("register_flickerable", _notice_board_sprite, {"kind": "twitch", "room": "bedroom"})
+		if _crash_mess_node != null:
+			flk.call("register_flickerable", _crash_mess_node, {"kind": "twitch", "room": "bedroom", "delay_beat": true})
+
+	# Window delayed emergency flicker overlay
+	var win_fx := Node2D.new()
+	win_fx.name = "BedroomWindowFlicker"
+	win_fx.position = Vector2(560.0, 72.0)
+	win_fx.z_index = 2
+	win_fx.draw.connect(func() -> void:
+		win_fx.draw_rect(Rect2(-26.0, -34.0, 52.0, 68.0), Color(0.95, 0.25, 0.25, 0.22))
+	)
+	room_world.add_child(win_fx)
+	if flk != null and flk.has_method("register_flickerable"):
+		flk.call("register_flickerable", win_fx, {"kind": "light", "room": "bedroom", "delay_beat": true})
+
+	# Warm exit glow on Bedroom doorway so it stays readable during blackouts
+	spawn_exit_glow_marker(DOOR_POS + Vector2(0.0, -32.0), Vector2(48.0, 62.0), Color(1.0, 0.72, 0.34, 0.24))
+
+	# Closed chase door leaf + twitching brass handle (opens on E in 0.3s)
+	_chase_door_leaf = Node2D.new()
+	_chase_door_leaf.name = "ChaseBedroomDoorLeaf"
+	_chase_door_leaf.position = Vector2(50.0, 142.0)
+	_chase_door_leaf.z_as_relative = false
+	_chase_door_leaf.z_index = 148
+	_chase_door_leaf.draw.connect(func() -> void:
+		var w := lerpf(48.0, 10.0, _chase_door_open_pct)
+		_chase_door_leaf.draw_rect(Rect2(0.0, -86.0, w, 86.0), Color(0.32, 0.19, 0.12, 0.94))
+		_chase_door_leaf.draw_rect(Rect2(0.0, -86.0, w, 86.0), Color(0.95, 0.32, 0.24, 0.72), false, 1.5)
+	)
+	room_world.add_child(_chase_door_leaf)
+
+	_chase_door_handle = Node2D.new()
+	_chase_door_handle.name = "ChaseBedroomDoorHandle"
+	_chase_door_handle.position = Vector2(90.0, 106.0)
+	_chase_door_handle.z_as_relative = false
+	_chase_door_handle.z_index = 149
+	_chase_door_handle.draw.connect(func() -> void:
+		_chase_door_handle.draw_rect(Rect2(-2.0, -2.0, 5.0, 3.0), Color("#dfb664"))
+	)
+	room_world.add_child(_chase_door_handle)
+	if flk != null and flk.has_method("register_flickerable"):
+		flk.call("register_flickerable", _chase_door_handle, {"kind": "twitch", "room": "bedroom"})
+
+	# Fixed deterministic chase obstacles cleanly framing BEDROOM_ROUTE
+	var tex_dresser := Player._load_tex("res://assets/bedroom/dresser.png")
+	var tex_chair := Player._load_tex("res://assets/living/stool.png")
+	var tex_box := Player._load_tex("res://assets/attic/box_open.png")
+	spawn_chase_obstacle(Vector2(222.0, 246.0), tex_dresser, Vector2(38.0, 22.0), false, -18.0, Color("#7b563c"), Vector2(40.0, 30.0))
+	spawn_chase_obstacle(Vector2(148.0, 286.0), tex_chair, Vector2(28.0, 14.0), true, 90.0, Color("#8a5c3c"), Vector2(26.0, 18.0))
+	spawn_chase_obstacle(Vector2(114.0, 224.0), tex_box, Vector2(26.0, 14.0), true, -24.0, Color("#8c6848"), Vector2(26.0, 18.0))
+
+
+func animate_chase_bedroom_door() -> void:
+	if _chase_door_leaf == null:
+		return
+	var tw := create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_method(func(p: float) -> void:
+		_chase_door_open_pct = p
+		if _chase_door_leaf != null:
+			_chase_door_leaf.queue_redraw()
+		if _chase_door_handle != null:
+			_chase_door_handle.visible = p < 0.35
+	, 0.0, 1.0, 0.30)
 
 
 func _close_suitcase_modal() -> void:

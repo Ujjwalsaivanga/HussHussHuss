@@ -31,11 +31,18 @@ const _BLINK_OPEN_TIME    := 0.12   # seconds to fully open
 
 @export var darkness_light_enabled: bool = false
 
+signal obstacle_bumped
+
 var facing_dir: Vector2 = Vector2.LEFT
 var facing_angle: float = PI
 var movement_locked: bool = false
 var movement_speed_scale: float = 1.0
 var visual_height_offset: float = 0.0
+var is_hopping: bool = false
+var is_stumbling: bool = false
+var _hop_timer: float = 0.0
+var _stumble_timer: float = 0.0
+var _bump_cooldown: float = 0.0
 var _walk_time: float = 0.0
 var _idle_time: float = 0.0
 var _flicker_time: float = 0.0
@@ -68,6 +75,7 @@ var missing_assets: Array[String] = []
 
 
 func _ready() -> void:
+	collision_mask = 1 | 8
 	_setup_girl_sprite()
 	_setup_shadow()
 	_setup_lights()
@@ -120,15 +128,52 @@ func set_facing(dir: Vector2) -> void:
 	_update_held_torch_transform()
 
 
+func start_hop() -> bool:
+	if is_hopping or movement_locked:
+		return false
+	is_hopping = true
+	_hop_timer = 0.0
+	collision_mask = 1
+	return true
+
+
+func trigger_stumble(dur: float = 0.10) -> void:
+	_stumble_timer = maxf(_stumble_timer, dur)
+	is_stumbling = true
+
+
 func _physics_process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
 	_idle_time += dt
 	_flicker_time += dt
+	_bump_cooldown = maxf(0.0, _bump_cooldown - dt)
 
+	if is_hopping:
+		_hop_timer += dt
+		var p := clampf(_hop_timer / 0.30, 0.0, 1.0)
+		visual_height_offset = -roundf(14.0 * sin(PI * p))
+		if shadow_sprite != null:
+			var sc := lerpf(1.0, 0.72, sin(PI * p))
+			shadow_sprite.scale = Vector2(sc, sc)
+		if _hop_timer >= 0.30:
+			is_hopping = false
+			visual_height_offset = 0.0
+			if shadow_sprite != null:
+				shadow_sprite.scale = Vector2.ONE
+			collision_mask = 1 | 8
+			_check_landing_stumble()
+	else:
+		visual_height_offset = 0.0
+
+	if _stumble_timer > 0.0:
+		_stumble_timer = maxf(0.0, _stumble_timer - dt)
+		is_stumbling = _stumble_timer > 0.0
+
+	var eff_speed_scale := movement_speed_scale * (0.28 if is_stumbling else 1.0)
 	var input_vec := Vector2.ZERO if movement_locked else _read_move_input()
 	if input_vec.length_squared() > 0.0:
 		input_vec = input_vec.normalized()
-		velocity = input_vec * MOVE_SPEED * movement_speed_scale
+		velocity = input_vec * MOVE_SPEED * eff_speed_scale
 		_walk_time += dt
 
 		facing_dir = input_vec
@@ -142,14 +187,25 @@ func _physics_process(delta: float) -> void:
 		_walk_time = 0.0
 
 	move_and_slide()
+	if _bump_cooldown <= 0.0 and velocity.length_squared() > 16.0:
+		for ci in range(get_slide_collision_count()):
+			var col := get_slide_collision(ci)
+			var collider := col.get_collider() if col != null else null
+			if collider != null and collider.is_in_group("chase_obstacle"):
+				_bump_cooldown = 0.65
+				obstacle_bumped.emit()
+				break
 
 	if velocity.length_squared() > 4.0 and not movement_locked:
 		_footstep_timer -= dt
 		if _footstep_timer <= 0.0:
-			_footstep_timer = 0.28
+			_footstep_timer = 0.24 if _is_chase_active() else 0.28
 			var am := get_node_or_null("/root/AudioManager")
-			if am != null and am.has_method("PlaySFX"):
-				am.PlaySFX("footsteps", "player_run")
+			if am != null:
+				if _is_chase_active() and am.has_method("PlayNamedSFX"):
+					am.PlayNamedSFX("footsteps_heavy", "footsteps")
+				elif am.has_method("PlaySFX"):
+					am.PlaySFX("footsteps", "player_run")
 	else:
 		_footstep_timer = 0.0
 
@@ -162,13 +218,34 @@ func _physics_process(delta: float) -> void:
 
 	# Sync eye overlay position with the body sprite
 	if eye_overlay:
-		eye_overlay.position.y = _base_sprite_y + bob
+		eye_overlay.position.y = _base_sprite_y + bob + visual_height_offset
 
 	if cone_light and cone_light.enabled:
 		cone_light.rotation = lerp_angle(cone_light.rotation, facing_angle, minf(1.0, dt * 16.0))
 
 	_update_held_torch_visual(bob)
 	_update_blink(dt)
+
+
+func _is_chase_active() -> bool:
+	var gs := get_node_or_null("/root/GameState")
+	return gs != null and bool(gs.get("chase_active"))
+
+
+func _check_landing_stumble() -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	for obs in tree.get_nodes_in_group("chase_obstacle"):
+		if not is_instance_valid(obs) or not obs is Node2D:
+			continue
+		var obs_node := obs as Node2D
+		var half_sz: Vector2 = obs.get_meta("half_extents", Vector2(14.0, 8.0))
+		var diff := Vector2(absf(global_position.x - obs_node.global_position.x), absf((global_position.y - 4.0) - obs_node.global_position.y))
+		if diff.x <= half_sz.x + 10.0 and diff.y <= half_sz.y + 8.0:
+			trigger_stumble(0.10)
+			obstacle_bumped.emit()
+			break
 
 
 func _on_held_item_changed(_item_id: String) -> void:

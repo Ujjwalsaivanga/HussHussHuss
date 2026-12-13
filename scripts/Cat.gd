@@ -19,6 +19,7 @@ var _base_sprite_y: float = -15.0
 var _hiss_timer: float = 0.0
 var _hide_still: bool = false
 var _watch_door_x: float = 68.0
+var _eye_glint: Node2D
 
 @onready var sprite: Sprite2D = $Sprite2D
 @onready var shadow_sprite: Sprite2D = $Shadow
@@ -30,6 +31,7 @@ func _ready() -> void:
 	_setup_cat_sprite()
 	shadow_sprite.texture = Player._create_oval_shadow_tex(20, 7, 0.28)
 	shadow_sprite.position = Vector2.ZERO
+	_setup_eye_glint()
 	if not target_path.is_empty():
 		target = get_node_or_null(target_path) as Node2D
 
@@ -117,6 +119,31 @@ func _process(delta: float) -> void:
 	sprite.flip_h = _facing > 0
 	var hop_y := -roundf(absf(sin(_hop_time * 14.0)) * 2.5) if is_moving else 0.0
 	sprite.position.y = _base_sprite_y + hop_y
+	if _eye_glint != null:
+		var flk := get_node_or_null("/root/FlickerManager")
+		var gs := get_node_or_null("/root/GameState")
+		var show_glint := (flk != null and bool(flk.get("is_blackout"))) or (gs != null and bool(gs.get("chase_active")))
+		_eye_glint.visible = show_glint
+		_eye_glint.position = Vector2(float(_facing) * 3.0, _base_sprite_y + hop_y - 2.0)
+		if show_glint:
+			_eye_glint.queue_redraw()
+
+
+func _setup_eye_glint() -> void:
+	_eye_glint = Node2D.new()
+	_eye_glint.name = "BlackoutEyeGlint"
+	_eye_glint.z_index = 2
+	var mat := CanvasItemMaterial.new()
+	mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+	_eye_glint.material = mat
+	_eye_glint.visible = false
+	_eye_glint.draw.connect(func() -> void:
+		if _eye_glint == null:
+			return
+		_eye_glint.draw_rect(Rect2(-3.0, -1.0, 2.0, 2.0), Color(1.0, 0.85, 0.28, 0.95))
+		_eye_glint.draw_rect(Rect2(1.0, -1.0, 2.0, 2.0), Color(1.0, 0.85, 0.28, 0.95))
+	)
+	add_child(_eye_glint)
 
 
 func _setup_cat_sprite() -> void:

@@ -17,6 +17,7 @@ const CART_TARGET_SIZE := Vector2(68.0, 78.0)
 const CUPBOARD_INTERACT_POS := Vector2(512.0, 190.0)
 const BOX_CLICK_RECT := Rect2(482.0, 62.0, 42.0, 34.0)
 const CUPBOARD_CLICK_RECT := Rect2(484.0, 62.0, 56.0, 108.0)
+const FRONT_DOOR_POS := Vector2(566.0, 332.0)
 
 var _tex := {}
 var _fp_frames: Array[Texture2D] = []
@@ -51,6 +52,13 @@ var _cupboard_box_mat: ShaderMaterial
 var _box_video_cutscene: BoxVideoCutscenePanel
 var _box_cutscene: BoxCutscenePanel
 var _kitchen_door_nudge_bright: bool = false
+var _chase_setup_done: bool = false
+var _chase_sliding_obs: StaticBody2D
+var _chase_front_door_node: Node2D
+var _chase_door_handle: Node2D
+var _chase_key_turn_node: Node2D
+var _chase_unlock_pct: float = 0.0
+var _chase_escape_light_node: Node2D
 
 
 func _ready() -> void:
@@ -261,6 +269,9 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	var gs_ch := _get_game_state()
+	if gs_ch != null and bool(gs_ch.get("chase_active")):
+		return
 	if _cart == null or not is_instance_valid(_cart) or player == null:
 		return
 
@@ -572,6 +583,15 @@ func _start_cart_jump(climb: bool) -> void:
 func _get_room_interactable() -> Dictionary:
 	if player == null:
 		return {}
+	var gs_ch := _get_game_state()
+	if gs_ch != null and bool(gs_ch.get("chase_active")):
+		if FinalChaseController.ESCAPE_DOOR == "front":
+			if player.global_position.distance_to(room_world.to_global(FRONT_DOOR_POS)) <= 50.0:
+				return {"type": "chase_front_door", "label": "E - Unlock"}
+		else:
+			if player.global_position.distance_to(room_world.to_global(KITCHEN_DOOR_POS)) <= 46.0:
+				return {"type": "chase_kitchen_exit", "label": "E - Enter Kitchen"}
+		return {}
 	if _cart_grabbed and _cart != null:
 		return {"type": "cart", "label": "Release E to let go"}
 	if on_cart and _cart != null and not _cart_jumping:
@@ -601,7 +621,16 @@ func set_kitchen_door_nudge_bright(bright: bool) -> void:
 
 func _on_room_interact(data: Dictionary) -> void:
 	var t := String(data.get("type", ""))
-	if t == "cart":
+	if t == "chase_front_door":
+		var fc := get_node_or_null("/root/FinalChaseController") as FinalChaseController
+		if fc != null:
+			fc.begin_escape_door_unlock(self)
+	elif t == "chase_kitchen_exit":
+		_play_sfx("world", "door_open")
+		var gs := _get_game_state()
+		if gs != null:
+			gs.change_room("kitchen", "from_living")
+	elif t == "cart":
 		_start_cart_grab()
 	elif t == "cupboard_box":
 		_interact_cupboard_box()
@@ -908,3 +937,163 @@ func _draw_backdrop(canvas: Node2D) -> void:
 	var rtex: Texture2D = _tex.get("rug", null)
 	if rtex != null:
 		canvas.draw_texture(rtex, Vector2(320.0 - float(rtex.get_width()) * 0.5, 224.0 - float(rtex.get_height()) * 0.5))
+
+
+func setup_chase_room_props() -> void:
+	if _chase_setup_done or room_world == null:
+		return
+	_chase_setup_done = true
+	var flk := get_node_or_null("/root/FlickerManager")
+
+	# Register flickerable living-room furniture lamps & twitching clock/frames
+	for pname in ["Prop_floor_lamp", "Prop_shelf_frame"]:
+		var pn := room_world.get_node_or_null(pname)
+		if pn != null and flk != null and flk.has_method("register_flickerable"):
+			flk.call("register_flickerable", pn, {"kind": "light" if pname == "Prop_floor_lamp" else "twitch", "room": "living"})
+
+	# Ceiling lamp (swings 1-2 px during chase) + flickering clock & window overlay
+	var lamp_fx := Node2D.new()
+	lamp_fx.name = "LivingCeilingLampFlicker"
+	lamp_fx.position = Vector2(320.0, 26.0)
+	lamp_fx.z_index = 4
+	lamp_fx.draw.connect(func() -> void:
+		lamp_fx.draw_circle(Vector2(0.0, 12.0), 16.0, Color(1.0, 0.34, 0.28, 0.22))
+	)
+	room_world.add_child(lamp_fx)
+	if flk != null and flk.has_method("register_flickerable"):
+		flk.call("register_flickerable", lamp_fx, {"kind": "ceiling_lamp", "room": "living"})
+
+	var clock_twitch := Node2D.new()
+	clock_twitch.name = "LivingClockTwitch"
+	clock_twitch.position = Vector2(246.0, 52.0)
+	clock_twitch.z_index = 4
+	clock_twitch.draw.connect(func() -> void:
+		clock_twitch.draw_rect(Rect2(-6.0, -6.0, 12.0, 12.0), Color(0.88, 0.78, 0.62, 0.35))
+	)
+	room_world.add_child(clock_twitch)
+	if flk != null and flk.has_method("register_flickerable"):
+		flk.call("register_flickerable", clock_twitch, {"kind": "twitch", "room": "living", "delay_beat": true})
+
+	# Warm exit glows readable during blackouts
+	spawn_exit_glow_marker(STAIRS_POS + Vector2(0.0, -34.0), Vector2(44.0, 52.0), Color(1.0, 0.68, 0.32, 0.22))
+	if FinalChaseController.ESCAPE_DOOR == "front":
+		_setup_front_escape_door(flk)
+	else:
+		spawn_exit_glow_marker(KITCHEN_DOOR_POS + Vector2(0.0, -34.0), Vector2(44.0, 62.0), Color(1.0, 0.80, 0.38, 0.28))
+
+	# Fixed Living Room obstacles & scattered clutter along S-curve route
+	var tex_shelf := Player._load_tex("res://assets/living/cupboard.png")
+	var tex_chair := Player._load_tex("res://assets/living/stool.png")
+	var tex_table := Player._load_tex("res://assets/living/coffee_table.png")
+	var tex_box := Player._load_tex("res://assets/attic/box_open.png")
+	spawn_chase_obstacle(Vector2(154.0, 194.0), tex_shelf, Vector2(36.0, 22.0), false, -20.0, Color("#734f36"), Vector2(36.0, 32.0))
+	spawn_chase_obstacle(Vector2(198.0, 260.0), tex_chair, Vector2(30.0, 14.0), true, 90.0, Color("#8f613f"), Vector2(28.0, 18.0))
+	spawn_chase_obstacle(Vector2(278.0, 272.0), tex_shelf, Vector2(40.0, 52.0), false, 88.0, Color("#6e4931"), Vector2(44.0, 54.0))
+	_chase_sliding_obs = spawn_chase_obstacle(Vector2(336.0, 178.0), tex_box, Vector2(26.0, 16.0), false, 14.0, Color("#855e3d"), Vector2(26.0, 22.0))
+	spawn_chase_obstacle(Vector2(412.0, 206.0), tex_shelf, Vector2(36.0, 50.0), false, -86.0, Color("#6b452f"), Vector2(42.0, 52.0))
+	spawn_chase_obstacle(Vector2(506.0, 250.0), tex_table, Vector2(30.0, 14.0), true, 16.0, Color("#8b5a3c"), Vector2(32.0, 18.0))
+
+	# Scattered visual papers & cushions on the floor
+	var clutter := Node2D.new()
+	clutter.name = "ChaseLivingClutter"
+	clutter.z_as_relative = false
+	clutter.z_index = 6
+	clutter.draw.connect(func() -> void:
+		for pt in [Vector2(246.0, 212.0), Vector2(352.0, 296.0), Vector2(462.0, 224.0), Vector2(536.0, 298.0)]:
+			clutter.draw_rect(Rect2(pt, Vector2(9.0, 6.0)), Color(0.88, 0.82, 0.72, 0.85))
+			clutter.draw_rect(Rect2(pt + Vector2(10.0, -3.0), Vector2(11.0, 8.0)), Color("#b86b4a"))
+	)
+	room_world.add_child(clutter)
+
+
+func _setup_front_escape_door(flk: Node) -> void:
+	# Doorway frame, doormat, handle, and warm threshold glow on front-right foyer
+	spawn_exit_glow_marker(FRONT_DOOR_POS + Vector2(0.0, -12.0), Vector2(46.0, 28.0), Color(1.0, 0.86, 0.44, 0.34))
+	_chase_front_door_node = Node2D.new()
+	_chase_front_door_node.name = "FrontEscapeDoor"
+	_chase_front_door_node.position = FRONT_DOOR_POS
+	_chase_front_door_node.z_as_relative = false
+	_chase_front_door_node.z_index = 290
+	_chase_front_door_node.draw.connect(func() -> void:
+		var mat_rect := Rect2(-22.0, -14.0, 44.0, 16.0)
+		_chase_front_door_node.draw_rect(mat_rect, Color("#6e3128"))
+		_chase_front_door_node.draw_rect(mat_rect, Color("#3a1713"), false, 1.5)
+		var open_w := lerpf(42.0, 8.0, _chase_unlock_pct)
+		_chase_front_door_node.draw_rect(Rect2(-21.0, -2.0, open_w, 12.0), Color("#4a2e1d"))
+		_chase_front_door_node.draw_rect(Rect2(-21.0, -2.0, open_w, 12.0), Color("#ffd675"), false, 1.5)
+	)
+	room_world.add_child(_chase_front_door_node)
+
+	_chase_door_handle = Node2D.new()
+	_chase_door_handle.name = "FrontDoorHandle"
+	_chase_door_handle.position = FRONT_DOOR_POS + Vector2(12.0, 2.0)
+	_chase_door_handle.z_as_relative = false
+	_chase_door_handle.z_index = 292
+	_chase_door_handle.draw.connect(func() -> void:
+		_chase_door_handle.draw_rect(Rect2(-2.0, -2.0, 6.0, 3.0), Color("#ffd466"))
+	)
+	room_world.add_child(_chase_door_handle)
+	if flk != null and flk.has_method("register_flickerable"):
+		flk.call("register_flickerable", _chase_door_handle, {"kind": "twitch", "room": "living"})
+
+	_chase_escape_light_node = Node2D.new()
+	_chase_escape_light_node.name = "EscapePourLight"
+	_chase_escape_light_node.position = FRONT_DOOR_POS
+	_chase_escape_light_node.z_as_relative = false
+	_chase_escape_light_node.z_index = 295
+	_chase_escape_light_node.visible = false
+	_chase_escape_light_node.draw.connect(func() -> void:
+		var beam := PackedVector2Array([
+			Vector2(-20.0, 8.0),
+			Vector2(20.0, 8.0),
+			Vector2(66.0, -145.0),
+			Vector2(-82.0, -145.0),
+		])
+		_chase_escape_light_node.draw_colored_polygon(beam, Color(1.0, 0.95, 0.72, 0.42))
+	)
+	room_world.add_child(_chase_escape_light_node)
+
+
+func trigger_chase_sliding_prop() -> void:
+	if _chase_sliding_obs == null or not is_instance_valid(_chase_sliding_obs):
+		return
+	var tw := create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_chase_sliding_obs, "position:y", 206.0, 0.32)
+
+
+func play_front_door_unlock_anim(duration: float = 0.6) -> void:
+	if _chase_key_turn_node != null and is_instance_valid(_chase_key_turn_node):
+		_chase_key_turn_node.queue_free()
+	var ktex := Player._load_tex("res://assets/items/golden_key.png")
+	_chase_key_turn_node = Node2D.new()
+	_chase_key_turn_node.position = FRONT_DOOR_POS + Vector2(10.0, -16.0)
+	_chase_key_turn_node.z_as_relative = false
+	_chase_key_turn_node.z_index = 310
+	var spr := Sprite2D.new()
+	if ktex != null:
+		spr.texture = ktex
+	spr.scale = Vector2(0.55, 0.55)
+	_chase_key_turn_node.add_child(spr)
+	room_world.add_child(_chase_key_turn_node)
+
+	var tw := create_tween()
+	tw.tween_property(spr, "rotation", deg_to_rad(95.0), duration * 0.65).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if _chase_door_handle != null:
+		tw.parallel().tween_method(func(t: float) -> void:
+			_chase_door_handle.rotation = sin(t * 42.0) * 0.35
+		, 0.0, 1.0, duration * 0.75)
+	tw.tween_callback(func() -> void:
+		if is_instance_valid(_chase_key_turn_node):
+			_chase_key_turn_node.queue_free()
+	)
+
+
+func play_escape_door_light_and_shake() -> void:
+	if _chase_escape_light_node != null:
+		_chase_escape_light_node.visible = true
+	var tw := create_tween()
+	tw.tween_method(func(p: float) -> void:
+		_chase_unlock_pct = p
+		if _chase_front_door_node != null:
+			_chase_front_door_node.queue_redraw()
+	, 0.0, 1.0, 0.28)

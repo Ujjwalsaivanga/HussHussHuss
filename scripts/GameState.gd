@@ -56,6 +56,11 @@ var dreamcatcher_restored: bool = false
 var dreamcatcher_hung: bool = false
 var drawer_opened: bool = false
 var golden_key_collected: bool = false
+var chase_active: bool = false
+var chase_done: bool = false
+var game_complete: bool = false
+var chase_fail_count: int = 0
+var reduce_shake_and_flicker: bool = false
 var hide_seek_started: bool = false
 var hide_seek_active: bool = false
 var hide_seek_phase: int = 0
@@ -131,6 +136,78 @@ func say(speaker: String, line: String) -> void:
 func notify_warning_diary_closed() -> void:
 	warning_read = true
 	warning_diary_closed.emit()
+
+
+const CHASE_SETTINGS_PATH := "user://chase_settings.cfg"
+
+
+func _ready() -> void:
+	load_chase_settings()
+
+
+func load_chase_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(CHASE_SETTINGS_PATH) == OK:
+		reduce_shake_and_flicker = bool(cfg.get_value("safety", "reduce_shake_and_flicker", false))
+
+
+func set_reduce_shake_and_flicker(enabled: bool) -> void:
+	reduce_shake_and_flicker = enabled
+	var cfg := ConfigFile.new()
+	cfg.set_value("safety", "reduce_shake_and_flicker", enabled)
+	cfg.save(CHASE_SETTINGS_PATH)
+
+
+func reset_all_for_replay() -> void:
+	story_step = 0
+	current_room = "attic"
+	spawn_tag = "start"
+	torch_collected = false
+	torch_lit = false
+	torch_placed_in_holder = false
+	broom_collected = false
+	dust_cleared = false
+	chit_collected = false
+	lamp_puzzle_solved = false
+	cart_placed = false
+	cart_position = Vector2(390.0, 272.0)
+	box_collected = false
+	miniature_double_seen = false
+	sink_leak_active = false
+	sink_puzzle_solved = false
+	warning_read = false
+	cutscene_warning_played = false
+	sink_fixed = false
+	wet_note_found = false
+	board_solved = false
+	dreamcatcher_collected = false
+	board_found_diffs.clear()
+	cloth_pulled = false
+	code_paper_found = false
+	suitcase_unlocked = false
+	tassel_collected = false
+	moms_box_opened = false
+	dreamcatcher_restored = false
+	dreamcatcher_hung = false
+	drawer_opened = false
+	golden_key_collected = false
+	chase_active = false
+	chase_done = false
+	game_complete = false
+	chase_fail_count = 0
+	hide_seek_started = false
+	hide_seek_active = false
+	hide_seek_phase = 0
+	hide_seek_done = false
+	hide_seek_elapsed = 0.0
+	hide_seek_nudged = false
+	hide_seek_triggered_events.clear()
+	inventory.clear()
+	held_item = ""
+	objective_text = "Explore the house."
+	inventory_changed.emit()
+	held_item_changed.emit("")
+	objective_changed.emit(objective_text)
 
 
 func change_room(room_id: String, entry_tag: String = "") -> void:

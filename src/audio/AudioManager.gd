@@ -57,6 +57,14 @@ const TENSION_TASK_SFX: Array[String] = [
 	"key_pickup",
 	"inventory_add",
 	"key_clang",
+	"bulb_pop",
+	"key_unlock",
+	"caught_sting",
+	"ending_whisper",
+	"footsteps_heavy",
+	"counterpart_footsteps",
+	"breath_heavy",
+	"whispers",
 ]
 const TENSION_TASK_SFX_DB: float = -14.0
 
@@ -100,6 +108,12 @@ var _task_panel_open: bool = false
 var _pre_puzzle_music_state: String = "stop"
 var _warning_cutscene_active: bool = false
 var _tension_mode: bool = false
+var _chase_mode: bool = false
+var _chase_fade_tween: Tween = null
+var _missing_sfx_slots: Array[String] = []
+var _named_loop_players: Dictionary = {}
+var _spatial_panner: AudioEffectPanner = null
+var _spatial_player: AudioStreamPlayer = null
 
 
 func _ready() -> void:
@@ -116,8 +130,16 @@ func _ensure_buses() -> void:
 		_ensure_bus(bus_name, "Master")
 
 	# SFX sub-buses routed to SFX
-	for sub_bus in ["SFX/UI", "SFX/World", "SFX/Story", "SFX/Footsteps"]:
+	for sub_bus in ["SFX/UI", "SFX/World", "SFX/Story", "SFX/Footsteps", "SFX/Spatial"]:
 		_ensure_bus(sub_bus, "SFX")
+	var sp_idx := AudioServer.get_bus_index("SFX/Spatial")
+	if sp_idx != -1 and AudioServer.get_bus_effect_count(sp_idx) == 0:
+		_spatial_panner = AudioEffectPanner.new()
+		AudioServer.add_bus_effect(sp_idx, _spatial_panner)
+	elif sp_idx != -1 and AudioServer.get_bus_effect_count(sp_idx) > 0:
+		var eff := AudioServer.get_bus_effect(sp_idx, 0)
+		if eff is AudioEffectPanner:
+			_spatial_panner = eff as AudioEffectPanner
 
 
 func _ensure_bus(bus_name: String, send_to: String) -> void:
@@ -246,9 +268,9 @@ func PlayMusic(state: String) -> void:
 		StopAllMusic()
 		return
 
-	if _tension_mode and state != "tension":
+	if _tension_mode and state != "tension" and not _chase_mode:
 		return
-	if state not in ["calm", "unsettling", "chase", "puzzle", "tension", "intro_calm", "dramatic"]:
+	if state not in ["calm", "unsettling", "chase", "chase_music", "puzzle", "tension", "intro_calm", "dramatic"]:
 		push_warning("audio: unknown music state '%s'" % state)
 		return
 
@@ -257,7 +279,16 @@ func PlayMusic(state: String) -> void:
 		return
 
 	var path: String = TENSION_MUSIC_PATH if state == "tension" else "res://assets/audio/music/%s.ogg" % state
-	if state != "tension" and not _stream_cache.has(path) and not ResourceLoader.exists(path):
+	if state in ["chase", "chase_music"]:
+		var cm_ogg := "res://assets/audio/music/chase_music.ogg"
+		var cm_wav := "res://assets/audio/music/chase_music.wav"
+		if ResourceLoader.exists(cm_ogg) or ResourceLoader.exists(cm_wav):
+			path = cm_ogg if ResourceLoader.exists(cm_ogg) else cm_wav
+		else:
+			if not _missing_sfx_slots.has("chase_music"):
+				_missing_sfx_slots.append("chase_music (using chase.ogg)")
+			path = "res://assets/audio/music/chase.ogg"
+	elif state != "tension" and not _stream_cache.has(path) and not ResourceLoader.exists(path):
 		var wav_path: String = "res://assets/audio/music/%s.wav" % state
 		if _stream_cache.has(wav_path) or ResourceLoader.exists(wav_path):
 			path = wav_path
@@ -379,7 +410,163 @@ func PlayNamedSFX(slot: String, preferred_category: String = "ui", vol_offset_db
 						if p != null and p.playing and p.stream != null and p.stream.resource_path == path:
 							p.volume_db = vol_offset_db
 				return true
+	if not _missing_sfx_slots.has(clip):
+		_missing_sfx_slots.append(clip)
 	return false
+
+
+func get_missing_sfx_slots() -> Array[String]:
+	return _missing_sfx_slots.duplicate()
+
+
+func start_chase_music(fade_out_sec: float = 0.5) -> void:
+	_warning_cutscene_active = false
+	_tension_mode = false
+	_chase_mode = true
+	_apply_default_bus_volumes()
+	for bus_name in ["SFX/UI", "SFX/World", "SFX/Story", "SFX/Spatial"]:
+		_set_bus_db(bus_name, 0.0)
+	if _chase_fade_tween != null and _chase_fade_tween.is_valid():
+		_chase_fade_tween.kill()
+	_kill_music_tween()
+	if _music_player != null and _music_player.playing and fade_out_sec > 0.02:
+		_chase_fade_tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+		_chase_fade_tween.tween_property(_music_player, "volume_db", -40.0, fade_out_sec)
+		_chase_fade_tween.tween_callback(func() -> void:
+			_current_music_state = "stop"
+			if _music_player != null:
+				_music_player.pitch_scale = 1.0
+			PlayMusic("chase_music")
+		)
+	else:
+		_current_music_state = "stop"
+		if _music_player != null:
+			_music_player.pitch_scale = 1.0
+		PlayMusic("chase_music")
+
+
+func SetChaseMusicUrgency(urgency: float) -> void:
+	if _music_player == null or not _chase_mode:
+		return
+	var u := clampf(urgency, 0.0, 1.0)
+	_music_player.pitch_scale = lerpf(1.0, 1.16, u)
+	if _chase_fade_tween == null or not _chase_fade_tween.is_valid():
+		_music_player.volume_db = MUSIC_VOLUME_DB + lerpf(0.0, 2.2, u)
+
+
+func PlayNamedLoopSFX(slot: String, preferred_category: String = "world", volume_db: float = 0.0, pitch: float = 1.0) -> bool:
+	var clip := slot.strip_edges().to_lower()
+	if clip.is_empty():
+		return false
+	if _named_loop_players.has(clip):
+		var ex := _named_loop_players[clip] as AudioStreamPlayer
+		if is_instance_valid(ex):
+			ex.volume_db = volume_db
+			ex.pitch_scale = pitch
+			if not ex.playing:
+				ex.play()
+			return true
+		_named_loop_players.erase(clip)
+	var categories: Array[String] = [preferred_category.to_lower()]
+	for fb in ["world", "story", "footsteps", "ui"]:
+		if not categories.has(fb):
+			categories.append(fb)
+	for cat in categories:
+		if not CATEGORY_TO_BUS.has(cat):
+			continue
+		for ext in ["wav", "ogg"]:
+			var path := "res://assets/audio/sfx/%s/%s.%s" % [cat, clip, ext]
+			if ResourceLoader.exists(path):
+				var stream := _load_stream(path)
+				if stream == null:
+					continue
+				if stream is AudioStreamWAV:
+					var wav_stream := stream as AudioStreamWAV
+					wav_stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+					wav_stream.loop_begin = 0
+					wav_stream.loop_end = int(round(wav_stream.get_length() * float(wav_stream.mix_rate)))
+				elif stream is AudioStreamOggVorbis:
+					(stream as AudioStreamOggVorbis).loop = true
+				var p := AudioStreamPlayer.new()
+				p.name = "NamedLoop_%s" % clip
+				p.bus = CATEGORY_TO_BUS[cat]
+				p.stream = stream
+				p.volume_db = volume_db
+				p.pitch_scale = pitch
+				add_child(p)
+				_named_loop_players[clip] = p
+				p.play()
+				return true
+	if not _missing_sfx_slots.has(clip):
+		_missing_sfx_slots.append(clip)
+	return false
+
+
+func SetNamedLoopSFXParams(slot: String, volume_db: float, pitch: float = 1.0) -> void:
+	var clip := slot.strip_edges().to_lower()
+	var p := _named_loop_players.get(clip) as AudioStreamPlayer
+	if is_instance_valid(p):
+		p.volume_db = volume_db
+		p.pitch_scale = pitch
+
+
+func StopNamedLoopSFX(slot: String) -> void:
+	var clip := slot.strip_edges().to_lower()
+	var p := _named_loop_players.get(clip) as AudioStreamPlayer
+	if is_instance_valid(p):
+		p.stop()
+		p.queue_free()
+	_named_loop_players.erase(clip)
+
+
+func PlaySpatialNamedSFX(slot: String, pan: float, vol_offset_db: float = 0.0) -> bool:
+	var clip := slot.strip_edges().to_lower()
+	if clip.is_empty():
+		return false
+	for cat in ["story", "world", "voice", "ui"]:
+		for ext in ["wav", "ogg"]:
+			var path := "res://assets/audio/sfx/%s/%s.%s" % [cat, clip, ext]
+			if ResourceLoader.exists(path):
+				var stream := _load_stream(path)
+				if stream == null:
+					continue
+				if _spatial_panner != null:
+					_spatial_panner.pan = clampf(pan, -1.0, 1.0)
+				if _spatial_player == null or not is_instance_valid(_spatial_player):
+					_spatial_player = AudioStreamPlayer.new()
+					_spatial_player.name = "SpatialSFXPlayer"
+					_spatial_player.bus = "SFX/Spatial"
+					add_child(_spatial_player)
+				_spatial_player.stop()
+				_spatial_player.stream = stream
+				_spatial_player.volume_db = vol_offset_db
+				_spatial_player.play()
+				return true
+	if not _missing_sfx_slots.has(clip):
+		_missing_sfx_slots.append(clip)
+	return false
+
+
+func stop_all_audio_for_ending() -> void:
+	_chase_mode = false
+	_tension_mode = false
+	_warning_cutscene_active = false
+	if _chase_fade_tween != null and _chase_fade_tween.is_valid():
+		_chase_fade_tween.kill()
+	StopAllMusic()
+	if _music_player != null:
+		_music_player.pitch_scale = 1.0
+	StopAllSFX()
+	for p in _named_loop_players.values():
+		if is_instance_valid(p):
+			(p as AudioStreamPlayer).stop()
+			(p as AudioStreamPlayer).queue_free()
+	_named_loop_players.clear()
+	if _spatial_player != null and is_instance_valid(_spatial_player):
+		_spatial_player.stop()
+	_apply_default_bus_volumes()
+	for bus_name in ["SFX/UI", "SFX/World", "SFX/Story", "SFX/Spatial"]:
+		_set_bus_db(bus_name, 0.0)
 
 
 func PlayNamedSFXFadeOut(slot: String, preferred_category: String = "story", fade_sec: float = 1.1, peak_db: float = 0.0) -> bool:
@@ -541,6 +728,11 @@ func StopAllSFX() -> void:
 			player.stop()
 			player.queue_free()
 	_loop_players.clear()
+	for p in _named_loop_players.values():
+		if is_instance_valid(p):
+			(p as AudioStreamPlayer).stop()
+			(p as AudioStreamPlayer).queue_free()
+	_named_loop_players.clear()
 
 
 func begin_warning_cutscene() -> void:
