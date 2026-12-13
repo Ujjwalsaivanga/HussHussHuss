@@ -935,6 +935,10 @@ func _refresh_inventory_slot() -> void:
 		_inv_slot_icon.texture = _inv_tex_dreamcatcher
 		_inv_slot_tag.text = "Catcher"
 		_inv_slot_panel.tooltip_text = "Mother's Dreamcatcher\nOne tassel is missing. (Click to inspect)"
+	elif held == "box_riddle" or (held.is_empty() and gs.has_item("box_riddle")):
+		_inv_slot_icon.texture = _inv_tex_paper
+		_inv_slot_tag.text = "Riddle"
+		_inv_slot_panel.tooltip_text = "Box Riddle (Click to read)"
 	elif held == "wet_note" or (held.is_empty() and gs.has_item("wet_note")):
 		_inv_slot_icon.texture = _inv_tex_paper
 		_inv_slot_tag.text = "WetNote"
@@ -980,6 +984,8 @@ func _get_item_display_name(item_id: String) -> String:
 			return "Crimson Tassel"
 		"wet_note":
 			return "Wet Note"
+		"box_riddle":
+			return "Box Riddle"
 		"moms_box":
 			return "Mother's Box"
 		"code_paper":
@@ -1009,7 +1015,7 @@ func _get_item_icon_tex(item_id: String) -> Texture2D:
 			return _inv_tex_tassel
 		"moms_box":
 			return _inv_tex_box
-		"wet_note", "code_paper", "sink_note", "chit_riddle":
+		"wet_note", "code_paper", "sink_note", "chit_riddle", "box_riddle":
 			return _inv_tex_chit
 		"torch_lit":
 			return _inv_tex_4
@@ -1067,6 +1073,11 @@ func _on_bag_item_selected(item_id: String) -> void:
 	if gs == null:
 		return
 	gs.set_held_item(item_id)
+	if not _get_note_riddle_info(item_id).is_empty():
+		if _bag_panel != null:
+			_bag_panel.visible = false
+		_open_item_inspect_modal(item_id)
+		return
 	_play_sfx("ui", "interact")
 
 
@@ -1140,18 +1151,70 @@ func _on_inventory_slot_gui_input(event: InputEvent) -> void:
 		_open_item_inspect_modal("wet_note")
 		_inv_slot_panel.accept_event()
 		return
+	if held == "box_riddle" or (held.is_empty() and gs.has_item("box_riddle")):
+		_open_item_inspect_modal("box_riddle")
+		_inv_slot_panel.accept_event()
+		return
 	if _on_inventory_item_clicked(gs):
+		_inv_slot_panel.accept_event()
+		return
+	if held == "code_paper" or (held.is_empty() and gs.has_item("code_paper")):
+		_open_item_inspect_modal("code_paper")
+		_inv_slot_panel.accept_event()
+		return
+	if held == "sink_note" or (held.is_empty() and gs.has_item("sink_note")):
+		_open_item_inspect_modal("sink_note")
 		_inv_slot_panel.accept_event()
 		return
 	if gs.inventory.size() > 1 or gs.has_item("dreamcatcher_incomplete") or gs.has_item("tassel") or gs.has_item("dreamcatcher_restored"):
 		_inv_slot_panel.accept_event()
 		_toggle_bag_panel()
 		return
-	if bool(gs.lamp_puzzle_solved) or not gs.has_item("chit_riddle"):
+	if not bool(gs.lamp_puzzle_solved) and gs.has_item("chit_riddle"):
+		_inv_slot_panel.accept_event()
+		_open_item_inspect_modal("chit_riddle")
 		return
-	_inv_slot_panel.accept_event()
-	_play_sfx("ui", "interact")
-	_show_dialogue("Chit Riddle", String(gs.get("RIDDLE_TEXT")))
+
+
+func _get_note_riddle_info(kind: String) -> Dictionary:
+	var gs := _get_game_state()
+	match kind:
+		"chit_riddle":
+			return {
+				"title": "Attic Chit Riddle",
+				"text": String(gs.get("RIDDLE_TEXT")) if gs != null else "",
+				"ink": Color("#2a221c"),
+				"stain": false,
+			}
+		"box_riddle":
+			return {
+				"title": "Crumpled Paper Riddle",
+				"text": String(gs.get("BOX_RIDDLE_TEXT")) if gs != null else "",
+				"ink": Color("#251a24"),
+				"stain": false,
+			}
+		"wet_note":
+			return {
+				"title": "Wet Note Riddle",
+				"text": String(gs.get("WET_NOTE_TEXT")) if gs != null else "",
+				"ink": Color("#243040"),
+				"stain": true,
+			}
+		"code_paper":
+			return {
+				"title": "Code Paper (7392)",
+				"text": String(gs.get("CODE_PAPER_TEXT")) if gs != null else "",
+				"ink": Color("#222b38"),
+				"stain": false,
+			}
+		"sink_note":
+			return {
+				"title": "Fridge Note",
+				"text": String(gs.get("SINK_NOTE_TEXT")) if gs != null else "",
+				"ink": Color("#243040"),
+				"stain": false,
+			}
+	return {}
 
 
 func _open_item_inspect_modal(kind: String) -> void:
@@ -1161,6 +1224,7 @@ func _open_item_inspect_modal(kind: String) -> void:
 		_build_item_inspect_modal()
 	_item_inspect_kind = kind
 	_item_inspect_time = 0.0
+	var note_info := _get_note_riddle_info(kind)
 	if kind == "golden_key":
 		_item_inspect_title.text = "Golden Key"
 		_item_inspect_desc.text = "It opens the front door."
@@ -1170,10 +1234,12 @@ func _open_item_inspect_modal(kind: String) -> void:
 	elif kind == "dreamcatcher":
 		_item_inspect_title.text = "Mother's Dreamcatcher"
 		_item_inspect_desc.text = "One tassel is missing. Notice the frayed loose string on the right side."
+	elif not note_info.is_empty():
+		_item_inspect_title.text = String(note_info["title"])
+		_item_inspect_desc.text = "Press Enter or Esc to close"
 	else:
-		var gs := _get_game_state()
-		_item_inspect_title.text = "Wet Note"
-		_item_inspect_desc.text = String(gs.get("WET_NOTE_TEXT")) if gs != null else ""
+		_item_inspect_title.text = kind
+		_item_inspect_desc.text = ""
 	_item_inspect_draw.queue_redraw()
 	_item_inspect_layer.visible = true
 	_item_inspect_panel.scale = Vector2(0.86, 0.86)
@@ -1207,8 +1273,8 @@ func _build_item_inspect_modal() -> void:
 	_item_inspect_layer.add_child(dim)
 
 	_item_inspect_panel = PanelContainer.new()
-	_item_inspect_panel.position = Vector2(150.0, 32.0)
-	_item_inspect_panel.size = Vector2(340.0, 296.0)
+	_item_inspect_panel.position = Vector2(110.0, 26.0)
+	_item_inspect_panel.size = Vector2(420.0, 308.0)
 	_item_inspect_panel.pivot_offset = _item_inspect_panel.size * 0.5
 	_item_inspect_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var frame := StyleBoxFlat.new()
@@ -1241,7 +1307,7 @@ func _build_item_inspect_modal() -> void:
 	header.add_child(close_btn)
 
 	_item_inspect_draw = Control.new()
-	_item_inspect_draw.custom_minimum_size = Vector2(316.0, 196.0)
+	_item_inspect_draw.custom_minimum_size = Vector2(396.0, 224.0)
 	_item_inspect_draw.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_item_inspect_draw.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_item_inspect_draw.draw.connect(_draw_item_inspect)
@@ -1306,23 +1372,28 @@ func _draw_item_inspect() -> void:
 			var label_pos := frayed_pt + Vector2(22.0, 4.0)
 			_item_inspect_draw.draw_line(frayed_pt + Vector2(14.0, 0.0), label_pos - Vector2(3.0, 2.0), Color("#f2d085"), 1.3)
 			_item_inspect_draw.draw_string(font, label_pos, "Missing tassel", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#f7dda0"))
-	elif _item_inspect_kind == "wet_note":
-		var paper_rect := Rect2(Vector2(24.0, 14.0), sz - Vector2(48.0, 28.0))
+	else:
+		var note_info := _get_note_riddle_info(_item_inspect_kind)
+		if note_info.is_empty():
+			return
+		var paper_rect := Rect2(Vector2(14.0, 8.0), sz - Vector2(28.0, 16.0))
 		_item_inspect_draw.draw_rect(Rect2(paper_rect.position + Vector2(3.0, 4.0), paper_rect.size), Color(0.0, 0.0, 0.0, 0.35))
-		_item_inspect_draw.draw_rect(paper_rect, Color("#d4ccb8"))
+		_item_inspect_draw.draw_rect(paper_rect, Color("#ece2cb") if not bool(note_info["stain"]) else Color("#d4ccb8"))
 		_item_inspect_draw.draw_rect(paper_rect, Color("#6b5c48"), false, 2.0)
-		# Soft water stain ring
-		_item_inspect_draw.draw_circle(paper_rect.end - Vector2(34.0, 28.0), 22.0, Color(0.45, 0.60, 0.74, 0.20))
-		_item_inspect_draw.draw_arc(paper_rect.end - Vector2(34.0, 28.0), 22.0, 0.0, TAU, 24, Color(0.38, 0.52, 0.66, 0.35), 1.2)
+		if bool(note_info["stain"]):
+			_item_inspect_draw.draw_circle(paper_rect.end - Vector2(34.0, 28.0), 22.0, Color(0.45, 0.60, 0.74, 0.20))
+			_item_inspect_draw.draw_arc(paper_rect.end - Vector2(34.0, 28.0), 22.0, 0.0, TAU, 24, Color(0.38, 0.52, 0.66, 0.35), 1.2)
 		var font := ThemeDB.fallback_font
-		var gs := _get_game_state()
-		var txt := String(gs.get("WET_NOTE_TEXT")) if gs != null else ""
+		var txt := String(note_info["text"])
+		var ink: Color = note_info["ink"]
 		if font != null and not txt.is_empty():
 			var lines := txt.split("\n")
-			var y := paper_rect.position.y + 44.0
+			var max_text_w := paper_rect.size.x - 28.0
+			var y := paper_rect.position.y + 32.0
 			for line_txt in lines:
-				_item_inspect_draw.draw_string(font, Vector2(paper_rect.position.x + 16.0, y), line_txt, HORIZONTAL_ALIGNMENT_LEFT, paper_rect.size.x - 32.0, 10, Color("#243040"))
-				y += 28.0
+				_item_inspect_draw.draw_multiline_string(font, Vector2(paper_rect.position.x + 14.0, y), line_txt, HORIZONTAL_ALIGNMENT_LEFT, max_text_w, 11, -1, ink)
+				var line_w := font.get_string_size(line_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
+				y += 40.0 if line_w > max_text_w else 36.0
 
 
 func _show_dialogue(speaker: String, line: String) -> void:
@@ -1331,7 +1402,7 @@ func _show_dialogue(speaker: String, line: String) -> void:
 	_speaker_label.text = speaker
 	_dialogue_label.text = line
 	_dialogue_panel.visible = true
-	_dialogue_timer = -1.0 if speaker == "Chit Riddle" else (8.0 if "\n" in line else 4.2)
+	_dialogue_timer = -1.0 if ("Riddle" in speaker) else (8.0 if "\n" in line else 4.2)
 
 
 func _update_room_label() -> void:
@@ -1423,7 +1494,7 @@ func _process(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _item_inspect_layer != null and _item_inspect_layer.visible:
-		if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_ESCAPE or event.keycode == KEY_ENTER):
+		if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_ESCAPE or event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER):
 			_close_item_inspect_modal()
 			get_viewport().set_input_as_handled()
 		return

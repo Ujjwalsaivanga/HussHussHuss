@@ -460,7 +460,8 @@ func _skip_sink_puzzle() -> void:
 		_sink_fixed_pending = false
 		var gs := _get_game_state()
 		if gs != null:
-			gs.say("Girl", "That sealed it! A wet note slipped out from under the drain.")
+			gs.say("Wet Note Riddle", String(gs.get("WET_NOTE_TEXT")))
+			call_deferred("_open_item_inspect_modal", "wet_note")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -573,7 +574,8 @@ func _on_sink_modal_closed() -> void:
 		_sink_fixed_pending = false
 		var gs := _get_game_state()
 		if gs != null:
-			gs.say("Girl", "That sealed it! A wet note slipped out from under the drain.")
+			gs.say("Wet Note Riddle", String(gs.get("WET_NOTE_TEXT")))
+			call_deferred("_open_item_inspect_modal", "wet_note")
 
 
 func _open_note_panel() -> void:

@@ -13,7 +13,10 @@ const ATTIC_LIT_HOLDER_TEX := "res://assets/items/torch_6.png"
 const TRIGGER_FLAG := "dreamcatcher_restored"
 const WARNING_CUTSCENE_OBJECTIVE := "Check the kitchen. Something is leaking."
 const RIDDLE_TEXT := "I hang above the bed where you sleep.\nI have no voice, but I answer a turn.\nToo dim, you squint. Too bright, you blink.\nFind the middle, and the world falls back into place."
+const BOX_RIDDLE_TEXT := "High above the cupboard where old memories are kept,\nA dusty cardboard box has quietly slept.\nMarked with a name from the days before the start—\nOpen it to find the truth that broke a mother’s heart."
 const WET_NOTE_TEXT := "Look behind the memories you pinned beside your bed.\nTwo frames, one truth.\nFind what changed, and see what was hiding."
+const SINK_NOTE_TEXT := "Hot rises, so Red looks to the sky.\nCold sinks, so Blue looks to the ground.\nGreen goes with the flow,\nand the flow runs to the right."
+const CODE_PAPER_TEXT := "Seven, three, nine, two —\nfour inked digits hidden beneath the blue-checkered cloth.\nCarry me upstairs to the case that has travelled far.\n7392 opens the lock."
 
 const ROOM_SCENES := {
 	"attic": "res://scenes/Attic.tscn",

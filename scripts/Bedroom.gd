@@ -159,6 +159,10 @@ func _ready() -> void:
 		elif String(gs_ready.spawn_tag) == "after_hide_seek":
 			gs_ready.spawn_tag = ""
 			_jump_after_hide_seek()
+		elif bool(gs_ready.chit_collected) and not bool(gs_ready.lamp_puzzle_solved):
+			call_deferred("_show_dialogue", "Chit Riddle", String(gs_ready.get("RIDDLE_TEXT")))
+		elif bool(gs_ready.miniature_double_seen) and not bool(gs_ready.box_collected) and not bool(gs_ready.hide_seek_done):
+			call_deferred("_show_dialogue", "Box Riddle", String(gs_ready.get("BOX_RIDDLE_TEXT")))
 	if _backdrop != null:
 		_backdrop.queue_redraw()
 
@@ -520,8 +524,11 @@ func _on_miniature_double_finished() -> void:
 	var gs := _get_game_state()
 	if gs != null:
 		gs.miniature_double_seen = true
-		gs.set_objective("Head downstairs to the Living Room.")
-		gs.say("Girl", "A crumpled paper ball near my feet... How did she throw something into the real world?!")
+		gs.add_item("box_riddle")
+		gs.set_held_item("box_riddle")
+		gs.set_objective("Head downstairs to the Living Room. Follow the riddle.")
+		gs.say("Box Riddle", String(gs.get("BOX_RIDDLE_TEXT")))
+		call_deferred("_open_item_inspect_modal", "box_riddle")
 
 
 func _interact_with_notice_board() -> void:

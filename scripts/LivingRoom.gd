@@ -129,6 +129,9 @@ func _ready() -> void:
 	if gs != null and String(gs.spawn_tag) == "at_box":
 		gs.spawn_tag = ""
 		_jump_to_cupboard_box()
+	elif gs != null and bool(gs.miniature_double_seen) and not bool(gs.box_collected) and not bool(gs.sink_leak_active) and not bool(gs.hide_seek_done):
+		gs.set_objective("Follow the riddle and check the Living Room cupboard.")
+		call_deferred("_show_dialogue", "Box Riddle", String(gs.get("BOX_RIDDLE_TEXT")))
 	_update_y_sort()
 
 	if _backdrop != null:
@@ -770,6 +773,7 @@ func _on_box_cutscene_finished() -> void:
 	var gs := _get_game_state()
 	if gs != null:
 		gs.box_collected = true
+		gs.remove_item("box_riddle")
 		gs.add_item("moms_box")
 		gs.set_held_item("moms_box")
 		gs.sink_leak_active = true
