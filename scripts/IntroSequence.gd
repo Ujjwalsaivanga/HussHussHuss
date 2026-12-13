@@ -27,7 +27,7 @@ const T_WORLD_TILT := 2.05
 const T_FLOOR_SPLIT := 1.40
 const T_FALLING := 1.65
 const T_ATTIC_LANDING := 1.95
-const T_ATTIC_REVEAL := 2.85
+const T_ATTIC_REVEAL := 3.05
 
 var _tex := {}
 var _missing_assets: Array[String] = []
@@ -139,6 +139,8 @@ var _floor_gap: float = 0.0
 var _fall_y: float = 0.0
 var _fall_vy: float = 0.0
 var _attic_flip_progress: float = 0.0
+var _attic_flip_rumble_done: bool = false
+var _attic_slam_done: bool = false
 
 
 func _ready() -> void:
@@ -968,6 +970,8 @@ func _enter_beat(new_beat: int) -> void:
 		Beat.ATTIC_REVEAL:
 			_cam_zoom_target = 1.0
 			_cam_target_pos = CENTER
+			_attic_flip_rumble_done = false
+			_attic_slam_done = false
 			_show_emote("girl", "!!", 1.2)
 			_say("Girl", "Wait... gravity just flipped—the whole attic is upside down!")
 
@@ -1126,8 +1130,12 @@ func _process(delta: float) -> void:
 	var shake_off := Vector2.ZERO
 	if _shake_t > 0.0:
 		_shake_t = maxf(_shake_t - dt, 0.0)
-		shake_off = Vector2(randf_range(-_shake_amp, _shake_amp), randf_range(-_shake_amp, _shake_amp))
+		var decay := clampf(_shake_t / 0.35, 0.35, 1.0)
+		var cur_amp := _shake_amp * decay
+		shake_off = Vector2(randf_range(-cur_amp, cur_amp), randf_range(-cur_amp, cur_amp))
 	_cam.position = _cam.position.lerp(_cam_target_pos, k) + shake_off
+	if _dlg_panel != null:
+		_dlg_panel.position = Vector2(28.0, 276.0) + shake_off * 0.45
 
 	if _card_active:
 		_card_t += dt
@@ -1237,17 +1245,37 @@ func _process(delta: float) -> void:
 				_enter_beat(Beat.ATTIC_REVEAL)
 
 		Beat.ATTIC_REVEAL:
+			if not _attic_flip_rumble_done and _beat_t >= 0.80:
+				_attic_flip_rumble_done = true
+				var sa := get_node_or_null("/root/StoryAudio")
+				if sa != null and sa.has_method("on_floor_gives_way"):
+					sa.on_floor_gives_way()
+				_shake_t = 1.30
+				_shake_amp = 4.0
+
 			var flip_p := clampf((_beat_t - 0.95) / 1.15, 0.0, 1.0)
 			var smooth_p := flip_p * flip_p * (3.0 - 2.0 * flip_p)
 			_attic_flip_progress = smooth_p
+			if flip_p > 0.0 and flip_p < 1.0:
+				_shake_amp = lerpf(3.5, 6.5, flip_p)
+
+			if not _attic_slam_done and _beat_t >= 2.10:
+				_attic_slam_done = true
+				var sa := get_node_or_null("/root/StoryAudio")
+				if sa != null and sa.has_method("on_landing_thud"):
+					sa.on_landing_thud()
+				_shake_t = 0.72
+				_shake_amp = 7.5
+				_spawn_landing_dust()
+
 			var sy := cos(smooth_p * PI)
 			if absf(sy) < 0.04:
 				sy = -0.04 if smooth_p >= 0.5 else 0.04
 			_attic_pivot.scale = Vector2(1.0, sy)
 			_attic_pivot.rotation_degrees = sin(smooth_p * PI) * 5.0
-			_attic_fx.queue_redraw()
-			if _beat_t >= 2.25:
-				_fade_alpha = clampf((_beat_t - 2.25) / 0.55, 0.0, 1.0)
+			_step_dust(dt)
+			if _beat_t >= 2.45:
+				_fade_alpha = clampf((_beat_t - 2.45) / 0.55, 0.0, 1.0)
 				_wipe_fx.queue_redraw()
 			if _beat_t >= T_ATTIC_REVEAL:
 				_enter_beat(Beat.DONE)
