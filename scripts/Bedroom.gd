@@ -4,12 +4,30 @@ const LADDER_POS := Vector2(492.0, 154.0)
 const DOOR_POS := Vector2(76.0, 154.0)
 const LAMP_POS := Vector2(276.0, 166.0)
 const LAMP_INTERACT_RADIUS := 54.0
+const SUITCASE_POS := Vector2(104.0, 260.0)
+const SUITCASE_INTERACT_RADIUS := 54.0
 
 var _tex := {}
 var _lamp_sprite: Sprite2D
 var _lamp_mat: ShaderMaterial
 var _lamp_modal: MiniatureTaskModal
 var _lamp_won_pending_restore: bool = false
+
+# Suitcase & Lock / Tassel UI
+var _suitcase_body: StaticBody2D
+var _suitcase_sprite: Sprite2D
+var _suitcase_mat: ShaderMaterial
+var _suitcase_closed_tex: Texture2D
+var _suitcase_open_tex: Texture2D
+var _lock_ui_tex: Texture2D
+var _tassel_tex: Texture2D
+var _suitcase_modal: CanvasLayer
+var _suitcase_digits: Array[int] = [0, 0, 0, 0]
+var _suitcase_digit_labels: Array[Label] = []
+var _suitcase_lock_group: VBoxContainer
+var _suitcase_open_group: VBoxContainer
+var _suitcase_status_label: Label
+var _suitcase_tassel_btn: TextureButton
 
 
 func _ready() -> void:
@@ -47,6 +65,7 @@ func _ready() -> void:
 		_tex[key] = t
 
 	_setup_room_common()
+	_setup_suitcase()
 	if player != null:
 		player.set_darkness_light_enabled(false)
 	if room_world != null:
@@ -64,6 +83,9 @@ func _process(delta: float) -> void:
 	if _lamp_mat != null and player != null:
 		var show_outline := not _modal_open and _can_interact_lamp() and player.global_position.distance_to(_lamp_world_pos()) <= LAMP_INTERACT_RADIUS
 		_lamp_mat.set_shader_parameter("outline_alpha", 1.0 if show_outline else 0.0)
+	if _suitcase_mat != null and player != null:
+		var show_sc_outline := not _modal_open and _can_interact_suitcase() and player.global_position.distance_to(_suitcase_world_pos()) <= SUITCASE_INTERACT_RADIUS
+		_suitcase_mat.set_shader_parameter("outline_alpha", 1.0 if show_sc_outline else 0.0)
 
 
 func _can_interact_lamp() -> bool:
@@ -78,19 +100,37 @@ func _lamp_world_pos() -> Vector2:
 
 
 func _get_room_interactable() -> Dictionary:
-	if player == null or not _can_interact_lamp():
+	if player == null:
 		return {}
-	if player.global_position.distance_to(_lamp_world_pos()) <= LAMP_INTERACT_RADIUS:
+	if _can_interact_lamp() and player.global_position.distance_to(_lamp_world_pos()) <= LAMP_INTERACT_RADIUS:
 		return {"type": "lamp_puzzle", "label": "E - Use Table Lamp (First Ripple)"}
+	if _can_interact_suitcase() and player.global_position.distance_to(_suitcase_world_pos()) <= SUITCASE_INTERACT_RADIUS:
+		var gs := _get_game_state()
+		if gs != null and bool(gs.suitcase_unlocked):
+			return {"type": "suitcase", "label": "E - Search Open Suitcase"}
+		return {"type": "suitcase", "label": "E - Unlock Suitcase"}
 	return {}
 
 
 func _on_room_interact(data: Dictionary) -> void:
-	if String(data.get("type", "")) == "lamp_puzzle":
+	var t := String(data.get("type", ""))
+	if t == "lamp_puzzle":
 		_open_lamp_puzzle()
+	elif t == "suitcase":
+		_open_suitcase_modal()
 
 
 func _on_room_click_custom(room_local_pos: Vector2) -> bool:
+	if _can_interact_suitcase():
+		var sc_rect := Rect2(SUITCASE_POS.x - 24.0, SUITCASE_POS.y - 42.0, 48.0, 44.0)
+		if sc_rect.has_point(room_local_pos):
+			if player != null and player.global_position.distance_to(_suitcase_world_pos()) <= SUITCASE_INTERACT_RADIUS + 8.0:
+				_open_suitcase_modal()
+			else:
+				var gs := _get_game_state()
+				if gs != null:
+					gs.say("Girl", "I should walk closer to the suitcase.")
+			return true
 	if not _can_interact_lamp():
 		return false
 	var lamp_rect := Rect2(LAMP_POS.x - 24.0, LAMP_POS.y - 76.0, 48.0, 82.0)
@@ -164,6 +204,240 @@ func _draw_backdrop(canvas: Node2D) -> void:
 	var wtex: Texture2D = _tex.get("window", null)
 	if wtex != null:
 		canvas.draw_texture_rect(wtex, Rect2(534.0, 36.0, float(wtex.get_width()), float(wtex.get_height())), false)
+
+
+func _setup_suitcase() -> void:
+	if room_world == null:
+		return
+	_suitcase_closed_tex = Player._load_tex("res://assets/bedroom/suitcase_closed.png")
+	_suitcase_open_tex = Player._load_tex("res://assets/bedroom/suitcase_open.png")
+	_lock_ui_tex = Player._load_tex("res://assets/bedroom/suitcase_lock_ui.png")
+	_tassel_tex = Player._load_tex("res://assets/items/tassel.png")
+
+	_suitcase_body = StaticBody2D.new()
+	_suitcase_body.name = "BedroomSuitcase"
+	_suitcase_body.position = SUITCASE_POS
+	_suitcase_body.z_as_relative = false
+	_suitcase_body.z_index = roundi(SUITCASE_POS.y)
+	room_world.add_child(_suitcase_body)
+
+	var col := CollisionShape2D.new()
+	var shape := RectangleShape2D.new()
+	shape.size = Vector2(36.0, 16.0)
+	col.shape = shape
+	col.position = Vector2(0.0, -6.0)
+	_suitcase_body.add_child(col)
+
+	var shadow := Sprite2D.new()
+	shadow.texture = Player._create_oval_shadow_tex(40, 12, 0.25)
+	shadow.position = Vector2(0.0, 1.0)
+	shadow.z_index = -1
+	_suitcase_body.add_child(shadow)
+
+	_suitcase_sprite = Sprite2D.new()
+	_suitcase_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_suitcase_mat = _make_outline_mat()
+	_suitcase_sprite.material = _suitcase_mat
+	_suitcase_body.add_child(_suitcase_sprite)
+	_refresh_suitcase_sprite()
+
+
+func _refresh_suitcase_sprite() -> void:
+	if _suitcase_sprite == null:
+		return
+	var gs := _get_game_state()
+	var is_open := gs != null and bool(gs.suitcase_unlocked)
+	var t := _suitcase_open_tex if is_open else _suitcase_closed_tex
+	if t != null:
+		_suitcase_sprite.texture = t
+		_suitcase_sprite.position = Vector2(0.0, -float(t.get_height()) * 0.5)
+
+
+func _suitcase_world_pos() -> Vector2:
+	return room_world.to_global(SUITCASE_POS) if room_world != null else SUITCASE_POS
+
+
+func _can_interact_suitcase() -> bool:
+	var gs := _get_game_state()
+	if gs == null:
+		return false
+	return not bool(gs.tassel_collected)
+
+
+func _open_suitcase_modal() -> void:
+	if _suitcase_modal != null and is_instance_valid(_suitcase_modal):
+		return
+	_modal_open = true
+	_play_sfx("ui", "interact")
+
+	_suitcase_modal = CanvasLayer.new()
+	_suitcase_modal.layer = 22
+	add_child(_suitcase_modal)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.02, 0.015, 0.04, 0.72)
+	_suitcase_modal.add_child(dim)
+
+	var panel := PanelContainer.new()
+	panel.position = Vector2(110.0, 24.0)
+	panel.size = Vector2(420.0, 312.0)
+	_suitcase_modal.add_child(panel)
+
+	var root := VBoxContainer.new()
+	root.add_theme_constant_override("separation", 6)
+	panel.add_child(root)
+
+	var hdr := HBoxContainer.new()
+	root.add_child(hdr)
+	var title := Label.new()
+	title.text = "Vintage Travel Suitcase"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 12)
+	hdr.add_child(title)
+	var close_btn := Button.new()
+	close_btn.text = "X"
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.pressed.connect(_close_suitcase_modal)
+	hdr.add_child(close_btn)
+
+	_suitcase_status_label = Label.new()
+	_suitcase_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_suitcase_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_suitcase_status_label.add_theme_font_size_override("font_size", 9)
+	_suitcase_status_label.add_theme_color_override("font_color", Color("#f0cf82"))
+	root.add_child(_suitcase_status_label)
+
+	# Lock View
+	_suitcase_lock_group = VBoxContainer.new()
+	_suitcase_lock_group.alignment = BoxContainer.ALIGNMENT_CENTER
+	_suitcase_lock_group.add_theme_constant_override("separation", 6)
+	root.add_child(_suitcase_lock_group)
+
+	if _lock_ui_tex != null:
+		var lock_pic := TextureRect.new()
+		lock_pic.texture = _lock_ui_tex
+		lock_pic.custom_minimum_size = Vector2(90.0, 72.0)
+		lock_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		lock_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		lock_pic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_suitcase_lock_group.add_child(lock_pic)
+
+	var dials_row := HBoxContainer.new()
+	dials_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	dials_row.add_theme_constant_override("separation", 12)
+	_suitcase_lock_group.add_child(dials_row)
+
+	_suitcase_digit_labels.clear()
+	for i in range(4):
+		var col_box := VBoxContainer.new()
+		col_box.alignment = BoxContainer.ALIGNMENT_CENTER
+		dials_row.add_child(col_box)
+
+		var up_btn := Button.new()
+		up_btn.text = "▲"
+		up_btn.focus_mode = Control.FOCUS_NONE
+		up_btn.pressed.connect(_step_suitcase_digit.bind(i, 1))
+		col_box.add_child(up_btn)
+
+		var dlbl := Label.new()
+		dlbl.text = str(_suitcase_digits[i])
+		dlbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		dlbl.add_theme_font_size_override("font_size", 14)
+		col_box.add_child(dlbl)
+		_suitcase_digit_labels.append(dlbl)
+
+		var dn_btn := Button.new()
+		dn_btn.text = "▼"
+		dn_btn.focus_mode = Control.FOCUS_NONE
+		dn_btn.pressed.connect(_step_suitcase_digit.bind(i, -1))
+		col_box.add_child(dn_btn)
+
+	var unlock_btn := Button.new()
+	unlock_btn.text = "Unlock Suitcase"
+	unlock_btn.focus_mode = Control.FOCUS_NONE
+	unlock_btn.pressed.connect(_try_unlock_suitcase)
+	_suitcase_lock_group.add_child(unlock_btn)
+
+	# Open Suitcase Interior View (Tassel pickup)
+	_suitcase_open_group = VBoxContainer.new()
+	_suitcase_open_group.alignment = BoxContainer.ALIGNMENT_CENTER
+	_suitcase_open_group.add_theme_constant_override("separation", 8)
+	root.add_child(_suitcase_open_group)
+
+	if _suitcase_open_tex != null:
+		var open_pic := TextureRect.new()
+		open_pic.texture = _suitcase_open_tex
+		open_pic.custom_minimum_size = Vector2(180.0, 118.0)
+		open_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		open_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		open_pic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_suitcase_open_group.add_child(open_pic)
+
+	_suitcase_tassel_btn = TextureButton.new()
+	_suitcase_tassel_btn.texture_normal = _tassel_tex
+	_suitcase_tassel_btn.custom_minimum_size = Vector2(54.0, 54.0)
+	_suitcase_tassel_btn.ignore_texture_size = true
+	_suitcase_tassel_btn.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+	_suitcase_tassel_btn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_suitcase_tassel_btn.focus_mode = Control.FOCUS_NONE
+	_suitcase_tassel_btn.pressed.connect(_collect_tassel_from_suitcase)
+	_suitcase_open_group.add_child(_suitcase_tassel_btn)
+
+	var take_btn := Button.new()
+	take_btn.text = "Take Missing Tassel"
+	take_btn.focus_mode = Control.FOCUS_NONE
+	take_btn.pressed.connect(_collect_tassel_from_suitcase)
+	_suitcase_open_group.add_child(take_btn)
+
+	var gs := _get_game_state()
+	var unlocked := gs != null and bool(gs.suitcase_unlocked)
+	_suitcase_lock_group.visible = not unlocked
+	_suitcase_open_group.visible = unlocked
+	_suitcase_status_label.text = "Inside the suitcase... the missing tassel!" if unlocked else "Packed for a journey never made,\nIn the living room where shadows fade.\nFour secret digits hold it tight—\nUnlock what’s hidden out of sight."
+
+
+func _step_suitcase_digit(idx: int, delta: int) -> void:
+	_suitcase_digits[idx] = posmod(_suitcase_digits[idx] + delta, 10)
+	if idx < _suitcase_digit_labels.size():
+		_suitcase_digit_labels[idx].text = str(_suitcase_digits[idx])
+	_play_sfx("ui", "tick")
+
+
+func _try_unlock_suitcase() -> void:
+	var entered := "%d%d%d%d" % [_suitcase_digits[0], _suitcase_digits[1], _suitcase_digits[2], _suitcase_digits[3]]
+	var gs := _get_game_state()
+	var target_code := String(gs.suitcase_code) if gs != null else "7392"
+	if entered == target_code:
+		_play_sfx("ui", "success")
+		if gs != null:
+			gs.suitcase_unlocked = true
+		_refresh_suitcase_sprite()
+		_suitcase_lock_group.visible = false
+		_suitcase_open_group.visible = true
+		_suitcase_status_label.text = "Unlocked! There's a crimson tassel tucked inside!"
+	else:
+		_play_sfx("ui", "fail")
+		_suitcase_status_label.text = "Wrong code (%s). Check the chit under the kitchen tablecloth." % entered
+
+
+func _collect_tassel_from_suitcase() -> void:
+	_play_sfx("ui", "success")
+	var gs := _get_game_state()
+	if gs != null:
+		gs.tassel_collected = true
+		gs.add_item("tassel")
+		gs.set_held_item("tassel")
+		gs.set_objective("Combine the missing Tassel with Mom's Dreamcatcher!")
+		gs.say("Girl", "Found the missing crimson tassel! Now I can restore Mom's dreamcatcher.")
+	_close_suitcase_modal()
+
+
+func _close_suitcase_modal() -> void:
+	_modal_open = false
+	if _suitcase_modal != null and is_instance_valid(_suitcase_modal):
+		_suitcase_modal.queue_free()
+	_suitcase_modal = null
 
 
 func _draw_bedroom_ladder(canvas: Node2D) -> void:

@@ -60,6 +60,7 @@ var _inv_tex_5: Texture2D
 var _inv_tex_broom: Texture2D
 var _inv_tex_chit: Texture2D
 var _inv_tex_paper: Texture2D
+var _inv_tex_tassel: Texture2D
 var _missing_assets: Array[String] = []
 var _gravity_tween: Tween
 var _shake_timer: float = 0.0
@@ -502,6 +503,7 @@ func _build_minimal_hud() -> void:
 	_inv_tex_broom = Player._load_tex("res://assets/attic/broom_0.png")
 	_inv_tex_chit = Player._load_tex("res://assets/attic/chit.png")
 	_inv_tex_paper = _inv_tex_chit
+	_inv_tex_tassel = Player._load_tex("res://assets/items/tassel.png")
 
 	_room_label = Label.new()
 	_room_label.position = Vector2(8.0, 6.0)
@@ -611,7 +613,10 @@ func _refresh_inventory_slot() -> void:
 		_inv_slot_tag.text = "Empty"
 		return
 	var held := String(gs.held_item)
-	if held == "code_paper" or (held.is_empty() and gs.has_item("code_paper")):
+	if held == "tassel" or (held.is_empty() and gs.has_item("tassel")):
+		_inv_slot_icon.texture = _inv_tex_tassel
+		_inv_slot_tag.text = "Tassel"
+	elif held == "code_paper" or (held.is_empty() and gs.has_item("code_paper")):
 		_inv_slot_icon.texture = _inv_tex_paper
 		_inv_slot_tag.text = "Code"
 	elif held == "sink_note" or (held.is_empty() and gs.has_item("sink_note")):
