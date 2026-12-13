@@ -8,20 +8,21 @@ enum Beat {
 	SPOT_DOUBLE,
 	CREEPY_SMILE,
 	PAPER_BALL,
-	FINAL_REVEAL,
+	REVEAL_MESSAGE,
+	ENDING_SHOT,
 }
 
 const SCREEN_SIZE := Vector2(640.0, 360.0)
 const CENTER := Vector2(320.0, 180.0)
 
-const T_DISCOVERY := 2.45
-const T_SPOT_DOUBLE := 2.35
-const T_CREEPY_SMILE := 3.60
-const T_PAPER_BALL := 2.55
-const T_FINAL_HOLD := 3.20
+const T_DISCOVERY := 2.40
+const T_SPOT_DOUBLE := 2.25
+const T_CREEPY_SMILE := 3.45
+const T_PAPER_BALL := 2.85
+const T_REVEAL_MESSAGE := 4.40
 
 var is_embedded: bool = false
-var _standalone_loop_done: bool = false
+var _standalone_done: bool = false
 var _missing_assets: Array[String] = []
 var _tex := {}
 
@@ -32,7 +33,7 @@ var _blink_t: float = 1.6
 var _blinking: bool = false
 var _blink_prog: float = 0.0
 
-# Fixed straight-on room stage (exact Bedroom.gd coordinates, camera locked at 1.0x)
+# Fixed straight-on room stage (exact Bedroom.gd coordinates, camera fixed 1.0x)
 var _cam: Camera2D
 var _modulate: CanvasModulate
 var _world_canvas_layer: CanvasLayer
@@ -53,16 +54,29 @@ var _girl_emote_node: Node2D
 var _girl_emote: String = ""
 var _girl_emote_t: float = 0.0
 
+# Paper ball animation (world space + zoomed showcase inset)
 var _paper_ball_node: Node2D
-var _paper_ball_pos: Vector2 = Vector2(346.0, 134.0)
-var _paper_landed: bool = false
+var _paper_ball_pos: Vector2 = Vector2(342.0, 134.0)
+var _paper_trail_pts: Array[Vector2] = []
+var _paper_trail_fx: Node2D
 var _paper_land_sfx_done: bool = false
-var _double_sound_done: bool = false
+var _paper_unfold_sfx_done: bool = false
+var _double_sting_done: bool = false
+var _read_shock_done: bool = false
+var _bend_done: bool = false
 
-# Crisp 2D Adventure HUD (fixed camera never moves!)
+# Crisp 2D Pixel HUD: fixed camera + 2.2x Showcase Magnifier Inset + Unfolded Message Card
 var _hud: CanvasLayer
 var _event_panel: PanelContainer
 var _event_lbl: Label
+
+var _zoom_inset_panel: PanelContainer
+var _zoom_inset_title: Label
+var _zoom_inset_canvas: Control
+
+var _note_panel: PanelContainer
+var _note_canvas: Control
+
 var _dlg_panel: PanelContainer
 var _orig_port: TextureRect
 var _double_port_frame: PanelContainer
@@ -113,13 +127,11 @@ func _load_assets() -> void:
 			_missing_assets.append(String(paths[k]))
 		_tex[k] = t
 
-	# Original Girl expression sprites & portraits derived cleanly at native 31x80
 	for expr in ["curious", "curious_blink", "surprised", "fear", "look_down"]:
 		var gtex := _make_girl_variant_tex(expr)
 		_tex["girl_" + expr] = gtex
 		_tex["girl_port_" + expr] = _crop_portrait(gtex, Rect2i(1, 1, 29, 29))
 
-	# Miniature Double counterpart sprites (shadowy purple + red eyes + widening creepy smile)
 	for dmode in ["away", "turn", "smirk", "creepy", "throw"]:
 		var dtex := _make_double_variant_tex(dmode)
 		_tex["double_" + dmode] = dtex
@@ -162,7 +174,6 @@ func _make_girl_variant_tex(expr: String) -> Texture2D:
 		if expr == "fear":
 			_set_px(img, 15, 27, lash)
 	elif expr == "look_down":
-		# Eyes shifted 1px downward to gaze at the paper ball by her feet
 		for ex in [11, 19]:
 			for dy in range(4):
 				for dx in range(-2, 3):
@@ -176,7 +187,6 @@ func _make_girl_variant_tex(expr: String) -> Texture2D:
 
 
 func _make_double_variant_tex(mode: String) -> Texture2D:
-	# Matches the uploaded purple shadowy counterpart reference + jagged creepy smile
 	var base: Texture2D = _tex.get("girl", null)
 	if base == null:
 		return Player._create_placeholder_tex(31, 80, Color("#2a1746"))
@@ -204,11 +214,9 @@ func _make_double_variant_tex(mode: String) -> Texture2D:
 	var shadow_crease := Color("#785e96")
 
 	if mode == "away":
-		# Dimly looking sideways away inside the glass house before turning
 		for px in [12, 13, 20]:
 			_set_px(img, px, 24, Color("#6e2438"))
 	else:
-		# Direct glowing crimson eye-contact matching uploaded reference image (y=24..25)
 		for ex in [11, 19]:
 			_set_px(img, ex, 24, eye_glow)
 			_set_px(img, ex + 1, 24, Color("#b82436"))
@@ -221,7 +229,6 @@ func _make_double_variant_tex(mode: String) -> Texture2D:
 		_set_px(img, 12, 26, shadow_crease)
 		_set_px(img, 18, 26, shadow_crease)
 	elif mode == "creepy" or mode == "throw":
-		# Unnaturally wide threatening grin with dark tooth gaps & upturned slit corners (NOT cute)
 		for mx in range(10, 21):
 			_set_px(img, mx, 26, dark_void)
 			_set_px(img, mx, 27, teeth if (mx % 2 == 0 or mx in [12, 18]) else dark_void)
@@ -232,32 +239,31 @@ func _make_double_variant_tex(mode: String) -> Texture2D:
 		_set_px(img, 20, 26, teeth)
 
 	if mode == "throw":
-		# Raised shadow arm on left/front throwing the paper ball forward
-		for dy in range(42, 47):
-			for dx in range(4, 9):
-				_set_px(img, dx, dy, Color("#2c1846"))
-		_set_px(img, 4, 42, dark_void)
-		_set_px(img, 4, 43, Color("#492970"))
+		for dy in range(41, 47):
+			for dx in range(3, 8):
+				_set_px(img, dx, dy, Color("#341c52"))
+		_set_px(img, 3, 41, dark_void)
+		_set_px(img, 3, 42, Color("#563280"))
 
 	return ImageTexture.create_from_image(img)
 
 
 func _make_paper_ball_tex() -> Texture2D:
-	var img := Image.create(7, 7, false, Image.FORMAT_RGBA8)
-	var rim := Color("#362b38")
-	var white := Color("#f7f2e6")
-	var crease := Color("#c6bdb2")
-	for y in range(1, 6):
-		for x in range(1, 6):
-			if (x == 1 or x == 5) and (y == 1 or y == 5):
+	# High-contrast 9x9 pixel crumpled white paper ball so clearly visible at 1x & 2.2x
+	var img := Image.create(9, 9, false, Image.FORMAT_RGBA8)
+	var rim := Color("#2c2230")
+	var white := Color("#fffdf6")
+	var fold := Color("#cfc6b9")
+	for y in range(1, 8):
+		for x in range(1, 8):
+			if (x == 1 or x == 7) and (y == 1 or y == 7):
 				continue
-			var is_edge := (x == 1 or x == 5 or y == 1 or y == 5)
-			img.set_pixel(x, y, rim if is_edge else (crease if (x + y) % 2 == 0 else white))
-	img.set_pixel(2, 2, white)
-	img.set_pixel(3, 2, white)
-	img.set_pixel(2, 3, white)
-	img.set_pixel(3, 3, crease)
+			var edge := (x == 1 or x == 7 or y == 1 or y == 7)
+			img.set_pixel(x, y, rim if edge else (fold if (x + y * 2) % 3 == 0 else white))
+	img.set_pixel(3, 3, white)
 	img.set_pixel(4, 3, white)
+	img.set_pixel(4, 4, fold)
+	img.set_pixel(5, 4, white)
 	return ImageTexture.create_from_image(img)
 
 
@@ -280,7 +286,6 @@ func _crop_portrait(tex: Texture2D, region: Rect2i) -> Texture2D:
 
 
 func _build_bedroom_fixed_stage() -> void:
-	# Exact Bedroom.gd + RoomBase.gd layout — camera completely fixed!
 	_room_world = Node2D.new()
 	_room_world.name = "BedroomWorld"
 	_room_world.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -311,14 +316,12 @@ func _build_bedroom_fixed_stage() -> void:
 	lamp.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	ns.add_child(lamp)
 
-	# Showcase at exact Bedroom.gd position (346, 188)
 	_showcase_node = _add_prop("MiniatureShowcase", _tex.get("showcase"), Vector2(346.0, 188.0), Vector2(62.0, 96.0))
 	_add_prop("Dresser", _tex.get("dresser"), Vector2(562.0, 176.0), Vector2(119.0, 70.0))
 
-	# Visibly smaller Miniature Double encased INSIDE the showcase glass house
 	_double_node = Node2D.new()
 	_double_node.name = "MiniatureDouble"
-	_double_node.position = Vector2(0.0, -39.0) # glass miniature floor inside 62x96 showcase
+	_double_node.position = Vector2(0.0, -39.0)
 	_double_node.z_index = 2
 	_double_sprite = Sprite2D.new()
 	_double_sprite.texture = _tex.get("double_away")
@@ -328,13 +331,11 @@ func _build_bedroom_fixed_stage() -> void:
 	_double_node.add_child(_double_sprite)
 	_showcase_node.add_child(_double_node)
 
-	# Subtle glass sheen overlay across showcase glass front so Double reads clearly behind glass
 	_showcase_glass_overlay = Node2D.new()
 	_showcase_glass_overlay.z_index = 3
 	_showcase_glass_overlay.draw.connect(_draw_glass_sheen)
 	_showcase_node.add_child(_showcase_glass_overlay)
 
-	# Original Girl standing right beside the showcase table (facing right toward it)
 	_girl_node = Node2D.new()
 	_girl_node.name = "OriginalGirl"
 	_girl_node.position = Vector2(304.0, 200.0)
@@ -358,14 +359,18 @@ func _build_bedroom_fixed_stage() -> void:
 	_ysort.add_child(_girl_node)
 	_sort_entities.append(_girl_node)
 
-	# Crumpled paper ball thrown by the Miniature Double onto the bedroom floor
+	_paper_trail_fx = Node2D.new()
+	_paper_trail_fx.z_index = 385
+	_paper_trail_fx.draw.connect(_draw_paper_trail)
+	_room_world.add_child(_paper_trail_fx)
+
 	_paper_ball_node = Node2D.new()
 	_paper_ball_node.name = "CrumpledPaperBall"
 	_paper_ball_node.position = _paper_ball_pos
 	_paper_ball_node.visible = false
 	var pb_shad := Sprite2D.new()
-	pb_shad.texture = Player._create_oval_shadow_tex(10, 4, 0.28)
-	pb_shad.position = Vector2(0.0, 2.0)
+	pb_shad.texture = Player._create_oval_shadow_tex(12, 5, 0.30)
+	pb_shad.position = Vector2(0.0, 3.0)
 	_paper_ball_node.add_child(pb_shad)
 	var pb_spr := Sprite2D.new()
 	pb_spr.texture = _tex.get("paper_ball")
@@ -374,7 +379,6 @@ func _build_bedroom_fixed_stage() -> void:
 	_ysort.add_child(_paper_ball_node)
 	_sort_entities.append(_paper_ball_node)
 
-	# Subtle unsettling floor shadow vignette + warm window sunbeams
 	_shadow_aura_fx = Node2D.new()
 	_shadow_aura_fx.z_index = -3
 	_shadow_aura_fx.draw.connect(_draw_shadow_aura)
@@ -411,7 +415,7 @@ func _build_camera_and_lighting() -> void:
 		_world_canvas_layer.add_child(_modulate)
 	else:
 		add_child(_modulate)
-		# Strict fixed straight-on 2D side view (NO zooms or pans)
+		# Camera locked strictly straight-on at 1.0x (close-ups happen in HUD inset!)
 		_cam = Camera2D.new()
 		_cam.position = CENTER
 		_cam.zoom = Vector2.ONE
@@ -425,14 +429,13 @@ func _build_hud() -> void:
 	_hud.layer = 32
 	add_child(_hud)
 
-	# Crisp bold event strip top-center (non-intrusive, crisp pixels)
 	_event_panel = PanelContainer.new()
-	_event_panel.position = Vector2(88.0, 16.0)
-	_event_panel.size = Vector2(464.0, 26.0)
+	_event_panel.position = Vector2(44.0, 14.0)
+	_event_panel.size = Vector2(360.0, 26.0)
 	_event_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_event_panel.visible = false
 	var es := StyleBoxFlat.new()
-	es.bg_color = Color(0.08, 0.06, 0.14, 0.84)
+	es.bg_color = Color(0.08, 0.06, 0.14, 0.86)
 	es.border_color = Color("#8f6bb8")
 	es.set_border_width_all(2)
 	es.set_corner_radius_all(4)
@@ -453,7 +456,77 @@ func _build_hud() -> void:
 	_event_lbl.add_theme_constant_override("outline_size", 3)
 	_event_panel.add_child(_event_lbl)
 
-	# Classic Adventure RPG dialogue bar along bottom with dual crisp expression portraits
+	# ── 2.2x Showcase Magnifier Inset (keeps room camera fixed while showing Double & Paper Throw clearly!)
+	_zoom_inset_panel = PanelContainer.new()
+	_zoom_inset_panel.position = Vector2(422.0, 44.0)
+	_zoom_inset_panel.size = Vector2(196.0, 196.0)
+	_zoom_inset_panel.pivot_offset = Vector2(98.0, 98.0)
+	_zoom_inset_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_zoom_inset_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_zoom_inset_panel.visible = false
+	var zs := StyleBoxFlat.new()
+	zs.bg_color = Color("#130e1c")
+	zs.border_color = Color("#c89d60")
+	zs.set_border_width_all(3)
+	zs.set_corner_radius_all(6)
+	_zoom_inset_panel.add_theme_stylebox_override("panel", zs)
+	_hud.add_child(_zoom_inset_panel)
+
+	var zm := MarginContainer.new()
+	zm.add_theme_constant_override("margin_left", 6)
+	zm.add_theme_constant_override("margin_right", 6)
+	zm.add_theme_constant_override("margin_top", 4)
+	zm.add_theme_constant_override("margin_bottom", 6)
+	_zoom_inset_panel.add_child(zm)
+
+	var zv := VBoxContainer.new()
+	zv.add_theme_constant_override("separation", 3)
+	zm.add_child(zv)
+
+	_zoom_inset_title = Label.new()
+	_zoom_inset_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_zoom_inset_title.add_theme_font_size_override("font_size", 8)
+	_zoom_inset_title.add_theme_color_override("font_color", Color("#ffe09e"))
+	_zoom_inset_title.text = "SHOWCASE CLOSE-UP (2.2x)"
+	zv.add_child(_zoom_inset_title)
+
+	_zoom_inset_canvas = Control.new()
+	_zoom_inset_canvas.custom_minimum_size = Vector2(180.0, 166.0)
+	_zoom_inset_canvas.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_zoom_inset_canvas.clip_contents = true
+	_zoom_inset_canvas.draw.connect(_draw_zoom_inset)
+	zv.add_child(_zoom_inset_canvas)
+
+	# ── Unfolded Handwritten Threatening Note ("I WILL REPLACE YOU SOON.")
+	_note_panel = PanelContainer.new()
+	_note_panel.position = Vector2(406.0, 62.0)
+	_note_panel.size = Vector2(212.0, 134.0)
+	_note_panel.pivot_offset = Vector2(106.0, 67.0)
+	_note_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_note_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_note_panel.visible = false
+	var ns_sb := StyleBoxFlat.new()
+	ns_sb.bg_color = Color(0.08, 0.05, 0.12, 0.90)
+	ns_sb.border_color = Color("#d43f52")
+	ns_sb.set_border_width_all(2)
+	ns_sb.set_corner_radius_all(6)
+	_note_panel.add_theme_stylebox_override("panel", ns_sb)
+	_hud.add_child(_note_panel)
+
+	var nm := MarginContainer.new()
+	nm.add_theme_constant_override("margin_left", 6)
+	nm.add_theme_constant_override("margin_right", 6)
+	nm.add_theme_constant_override("margin_top", 6)
+	nm.add_theme_constant_override("margin_bottom", 6)
+	_note_panel.add_child(nm)
+
+	_note_canvas = Control.new()
+	_note_canvas.custom_minimum_size = Vector2(196.0, 118.0)
+	_note_canvas.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_note_canvas.draw.connect(_draw_unfolded_note)
+	nm.add_child(_note_canvas)
+
+	# ── Classic Adventure RPG Bottom Dialogue Box
 	_dlg_panel = PanelContainer.new()
 	_dlg_panel.position = Vector2(28.0, 276.0)
 	_dlg_panel.size = Vector2(584.0, 68.0)
@@ -530,7 +603,6 @@ func _build_hud() -> void:
 	_dlg_cursor.add_theme_color_override("font_color", Color("#d64538"))
 	row.add_child(_dlg_cursor)
 
-	# Right portrait slot: Miniature Double expression close-up (visible once discovered!)
 	_double_port_frame = PanelContainer.new()
 	_double_port_frame.custom_minimum_size = Vector2(50.0, 50.0)
 	_double_port_frame.visible = false
@@ -549,12 +621,12 @@ func _build_hud() -> void:
 	_double_port_frame.add_child(_double_port)
 
 	_continue_pill = PanelContainer.new()
-	_continue_pill.position = Vector2(204.0, 248.0)
-	_continue_pill.size = Vector2(232.0, 22.0)
+	_continue_pill.position = Vector2(394.0, 324.0)
+	_continue_pill.size = Vector2(218.0, 22.0)
 	_continue_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_continue_pill.visible = false
 	var ps := StyleBoxFlat.new()
-	ps.bg_color = Color(0.11, 0.08, 0.16, 0.92)
+	ps.bg_color = Color(0.11, 0.08, 0.16, 0.90)
 	ps.border_color = Color("#ffe08a")
 	ps.set_border_width_all(2)
 	ps.set_corner_radius_all(4)
@@ -571,6 +643,7 @@ func _build_hud() -> void:
 
 
 func _say(speaker: String, text: String, expr: String = "") -> void:
+	_dlg_panel.visible = true
 	_speaker_lbl.text = speaker.to_upper()
 	_speaker_bg.color = Color("#c84d3b") if speaker == "Girl" else Color("#7d2742")
 	if not expr.is_empty():
@@ -626,12 +699,18 @@ func _enter_beat(new_beat: int) -> void:
 	match _beat:
 		Beat.DISCOVERY:
 			_can_finish = false
-			_standalone_loop_done = false
+			_standalone_done = false
 			_continue_pill.visible = false
+			_zoom_inset_panel.visible = false
+			_note_panel.visible = false
 			_paper_ball_node.visible = false
-			_paper_landed = false
+			_paper_trail_pts.clear()
+			_paper_trail_fx.queue_redraw()
 			_paper_land_sfx_done = false
-			_double_sound_done = false
+			_paper_unfold_sfx_done = false
+			_double_sting_done = false
+			_read_shock_done = false
+			_bend_done = false
 			_double_port_frame.visible = false
 			_modulate.color = Color.WHITE
 			_girl_node.position = Vector2(304.0, 200.0)
@@ -639,20 +718,20 @@ func _enter_beat(new_beat: int) -> void:
 			_set_girl_expr("curious")
 			_set_double_expr("away")
 			_set_banner("")
-			_say("Girl", "Everything in the room settled... Wait, let me look inside the miniature house.")
-			# Lean slightly forward curiously
-			var lean_tw := create_tween().set_trans(Tween.TRANS_SINE)
-			lean_tw.tween_property(_girl_node, "position:x", 309.0, 1.4)
+			_say("Girl", "Everything in the room settled... Let me examine the miniature house closely.")
+			create_tween().set_trans(Tween.TRANS_SINE).tween_property(_girl_node, "position:x", 309.0, 1.4)
 
 		Beat.SPOT_DOUBLE:
 			_play_sfx("ui", "interact")
 			_show_emote("!", 0.95)
 			_double_port_frame.visible = true
+			_zoom_inset_panel.visible = true
+			_zoom_inset_panel.scale = Vector2(0.7, 0.7)
+			create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).tween_property(_zoom_inset_panel, "scale", Vector2.ONE, 0.22)
 			_set_girl_expr("surprised")
 			_set_double_expr("away")
-			_set_banner("A TINY DOUBLE INSIDE THE HOUSE!", Color("#ffe08a"))
-			_say("Girl", "Hold on... is that a miniature version of ME standing inside it?!")
-			# Original Girl straightens & raises head slowly toward the glass house
+			_set_banner("A TINY FIGURE STANDS INSIDE...", Color("#ffe08a"))
+			_say("Girl", "Hold on... is that a miniature version of ME standing inside the tiny rooms?!")
 			var rise_tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE)
 			rise_tw.tween_property(_girl_node, "position:x", 305.0, 0.7)
 			rise_tw.tween_property(_girl_node, "rotation_degrees", -1.5, 0.9)
@@ -660,33 +739,55 @@ func _enter_beat(new_beat: int) -> void:
 		Beat.CREEPY_SMILE:
 			_set_girl_expr("fear")
 			_set_double_expr("turn")
-			_set_banner("IT TURNED AND STARTED SMILING...", Color("#ff6e82"))
-			_say("Double", "Look at her... Slowly turning her face with that unnaturally wide smile.")
-			if not _double_sound_done:
-				_double_sound_done = true
-				var sa := get_node_or_null("/root/StoryAudio")
-				if sa != null and sa.has_method("on_counterpart_appears"):
-					sa.on_counterpart_appears()
-			# Smooth subtle shadow chill across room without sudden flash
+			_zoom_inset_panel.visible = true
+			_set_banner("SHE TURNED AND STARTED SMILING...", Color("#ff6e82"))
+			_say("Double", "Look at the showcase... Slowly turning her face with that unnaturally wide smile.")
+			if not _double_sting_done:
+				_double_sting_done = true
+				_play_sfx("story", "creepy_sting")
+				var am := get_node_or_null("/root/AudioManager")
+				if am != null and am.has_method("PlayMusic"):
+					am.PlayMusic("unsettling")
 			create_tween().tween_property(_modulate, "color", Color(0.88, 0.85, 0.95, 1.0), 1.6)
 
 		Beat.PAPER_BALL:
 			_set_girl_expr("fear")
 			_set_double_expr("throw")
+			_zoom_inset_panel.visible = true
+			_zoom_inset_title.text = "THROWN OUT OF THE GLASS (2.2x)"
 			_paper_ball_node.visible = true
 			_paper_ball_pos = Vector2(342.0, 134.0)
 			_paper_ball_node.position = _paper_ball_pos
-			_set_banner("IT THREW A CRUMPLED PAPER BALL OUT!", Color("#f4e8ff"))
-			_say("Girl", "Wait—without breaking eye contact, she just threw something out onto the floor!")
+			_paper_trail_pts.clear()
+			_set_banner("SHE THREW A PAPER BALL AT MY FEET!", Color("#f4e8ff"))
+			_say("Girl", "She kept staring straight at me... and tossed a crumpled paper ball onto the floor!")
 
-		Beat.FINAL_REVEAL:
+		Beat.REVEAL_MESSAGE:
+			_zoom_inset_panel.visible = false
 			_set_double_expr("creepy")
 			_show_emote("?", 0.9)
 			_set_girl_expr("look_down")
-			_set_banner("IT SENT SOMETHING INTO THE REAL WORLD.", Color("#ff8a9c"))
-			_say("Girl", "A crumpled paper ball near my feet... and she's STILL staring at me with that smile.")
-			# Slowly lower Girl's head downward toward the paper ball on the floor
-			create_tween().set_trans(Tween.TRANS_SINE).tween_property(_girl_node, "rotation_degrees", 4.5, 0.9)
+			_paper_ball_node.position = Vector2(321.0, 204.0)
+			_set_banner("A HANDWRITTEN NOTE ON THE FLOOR...", Color("#ffe6a3"))
+			_say("Girl", "Something landed near my shoes... Let me pick it up and unfold it.")
+			# Original Girl slowly lowers her head down toward the paper ball
+			create_tween().set_trans(Tween.TRANS_SINE).tween_property(_girl_node, "rotation_degrees", 4.5, 0.75)
+
+		Beat.ENDING_SHOT:
+			# Final unsettling hold: NO extra dialogue, NO extra actions — frozen frightened Girl holding the legible note + staring smiling Double
+			_dlg_panel.visible = false
+			_set_banner("")
+			_zoom_inset_panel.visible = false
+			_note_panel.visible = true
+			_note_panel.position = Vector2(406.0, 62.0)
+			_note_panel.scale = Vector2.ONE
+			_paper_ball_node.visible = false
+			_girl_node.rotation_degrees = 0.0
+			_set_girl_expr("fear")
+			_set_double_expr("creepy")
+			_note_canvas.queue_redraw()
+			_can_finish = true
+			_continue_pill.visible = true
 
 
 func _process(delta: float) -> void:
@@ -694,7 +795,6 @@ func _process(delta: float) -> void:
 	_beat_t += dt
 	_global_t += dt
 
-	# Typewriter text progression
 	if _dlg_chars_shown < float(_dlg_full_text.length()):
 		_dlg_chars_shown = minf(_dlg_chars_shown + dt * 52.0, float(_dlg_full_text.length()))
 		_dlg_text_lbl.text = _dlg_full_text.substr(0, int(_dlg_chars_shown))
@@ -702,7 +802,6 @@ func _process(delta: float) -> void:
 	else:
 		_dlg_cursor.modulate.a = 1.0 if fmod(_global_t * 3.0, 1.0) < 0.65 else 0.15
 
-	# Subtle idle blink for Original Girl during DISCOVERY
 	if _beat == Beat.DISCOVERY:
 		if not _blinking:
 			_blink_t -= dt
@@ -722,10 +821,12 @@ func _process(delta: float) -> void:
 		if _girl_emote_t <= 0.0:
 			_girl_emote_node.visible = false
 
-	# Keep strict Y-sort & idle subtle breath
-	_girl_sprite.position.y = -38.0 + (-1.0 if sin(_global_t * 2.2) > 0.45 and _beat == Beat.DISCOVERY else 0.0)
+	if _beat != Beat.REVEAL_MESSAGE:
+		_girl_sprite.position.y = -38.0 + (-1.0 if sin(_global_t * 2.2) > 0.45 and _beat == Beat.DISCOVERY else 0.0)
 	_sort_entities_update()
 	_shadow_aura_fx.queue_redraw()
+	if _zoom_inset_panel.visible:
+		_zoom_inset_canvas.queue_redraw()
 
 	match _beat:
 		Beat.DISCOVERY:
@@ -745,37 +846,70 @@ func _process(delta: float) -> void:
 				_enter_beat(Beat.PAPER_BALL)
 
 		Beat.PAPER_BALL:
-			# Animate paper ball travelling downward out of glass showcase onto real bedroom floor
-			if _beat_t < 0.45:
+			if _beat_t < 0.65:
 				_double_sprite.texture = _tex.get("double_throw")
-				_paper_ball_pos = Vector2(342.0, 134.0)
+				_paper_ball_pos = Vector2(340.0, 134.0)
 			else:
 				_set_double_expr("creepy")
-				var fly_p := clampf((_beat_t - 0.45) / 0.85, 0.0, 1.0)
-				var arc_x := lerpf(342.0, 321.0, fly_p)
-				var base_y := lerpf(134.0, 204.0, fly_p * fly_p)
-				var hop := 0.0
+				var fly_p := clampf((_beat_t - 0.65) / 1.10, 0.0, 1.0)
+				var arc_x := lerpf(340.0, 321.0, fly_p)
+				var arc_y := lerpf(134.0, 204.0, fly_p * fly_p) - sin(minf(fly_p, 0.8) * PI / 0.8) * 14.0
 				if fly_p >= 0.82:
 					var hp := (fly_p - 0.82) / 0.18
-					hop = -sin(hp * PI) * 5.0
-				_paper_ball_pos = Vector2(arc_x, base_y + hop)
-				if fly_p >= 0.85 and not _paper_land_sfx_done:
+					arc_y = 204.0 - sin(hp * PI) * 5.0
+				_paper_ball_pos = Vector2(arc_x, arc_y)
+				if _paper_trail_pts.is_empty() or _paper_trail_pts[-1].distance_to(_paper_ball_pos) >= 8.0:
+					_paper_trail_pts.append(_paper_ball_pos)
+					_paper_trail_fx.queue_redraw()
+				if fly_p >= 0.84 and not _paper_land_sfx_done:
 					_paper_land_sfx_done = true
-					_paper_landed = true
-					_play_sfx("ui", "tick")
+					_play_sfx("story", "paper_land")
 			_paper_ball_node.position = _paper_ball_pos
 			if _beat_t >= T_PAPER_BALL:
-				_enter_beat(Beat.FINAL_REVEAL)
+				_enter_beat(Beat.REVEAL_MESSAGE)
 
-		Beat.FINAL_REVEAL:
-			# Final disturbing hold: paper ball on floor, Miniature Double keeps her wide creepy smile
-			_paper_ball_node.position = Vector2(321.0, 204.0)
+		Beat.REVEAL_MESSAGE:
+			# 0.0..1.05: look down at floor paper ball;
+			# 1.05..2.05: bend down, pick it up, stand back up;
+			# 2.05..4.40: unfold crisp note reading "I WILL REPLACE YOU SOON." -> Girl shocked!
+			if not _bend_done and _beat_t >= 1.05:
+				_bend_done = true
+				var btw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+				btw.tween_property(_girl_node, "position:y", 209.0, 0.42)
+				btw.tween_callback(func() -> void:
+					_paper_ball_node.visible = false
+					_paper_trail_pts.clear()
+					_paper_trail_fx.queue_redraw()
+				)
+				btw.tween_property(_girl_node, "position:y", 200.0, 0.42)
+				btw.tween_property(_girl_node, "rotation_degrees", 0.0, 0.18)
+
+			if not _paper_unfold_sfx_done and _beat_t >= 2.05:
+				_paper_unfold_sfx_done = true
+				_play_sfx("story", "paper_unfold")
+				_note_panel.visible = true
+				_note_panel.position = Vector2(368.0, 62.0)
+				_note_panel.scale = Vector2(0.18, 0.18)
+				var uw := create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+				uw.tween_property(_note_panel, "position", Vector2(406.0, 62.0), 0.45)
+				uw.tween_property(_note_panel, "scale", Vector2.ONE, 0.45)
+				_say("Girl", "\"I WILL REPLACE YOU SOON.\"... What?!")
+
+			if not _read_shock_done and _beat_t >= 3.15:
+				_read_shock_done = true
+				_set_girl_expr("fear")
+				_show_emote("!", 1.0)
+				_play_sfx("story", "chit_shimmer")
+				_set_banner("I WILL REPLACE YOU SOON.", Color("#ff6e82"))
+
+			if _beat_t >= T_REVEAL_MESSAGE:
+				_enter_beat(Beat.ENDING_SHOT)
+
+		Beat.ENDING_SHOT:
 			_set_double_expr("creepy")
-			if not _can_finish and _beat_t >= 1.4:
-				_can_finish = true
-				_continue_pill.visible = true
-			if not is_embedded and not _standalone_loop_done and _beat_t >= T_FINAL_HOLD:
-				_standalone_loop_done = true
+			_note_canvas.queue_redraw()
+			if not is_embedded and not _standalone_done and _beat_t >= 2.0:
+				_standalone_done = true
 
 
 func _sort_entities_update() -> void:
@@ -819,7 +953,100 @@ func _play_sfx(category: String, clip: String) -> void:
 		am.PlaySFX(category, clip)
 
 
-# ── Exact Bedroom Backdrop & Glass Overlay ───────────────────────────────────
+# ── Zoomed 2.2x Showcase Inset & Unfolded Note Drawing ───────────────────────
+
+func _inset_to_local(wp: Vector2, focus: Vector2, zoom: float, sz: Vector2) -> Vector2:
+	return (wp - focus) * zoom + sz * 0.5
+
+
+func _draw_zoom_inset() -> void:
+	# Fixed 1.85x zoomed pixel window framing Showcase + Miniature Double + Girl + Falling Paper Ball -> floor!
+	var c := _zoom_inset_canvas
+	var sz := c.size
+	c.draw_rect(Rect2(Vector2.ZERO, sz), Color("#181322"))
+
+	var focus_world := Vector2(328.0, 162.0)
+	var zoom := 1.85
+
+	# Oak bedroom planks underneath in inset
+	var floor_y: float = _inset_to_local(Vector2(346.0, 188.0), focus_world, zoom, sz).y - 3.0
+	c.draw_rect(Rect2(0.0, floor_y, sz.x, sz.y - floor_y), Color("#b97440"))
+	c.draw_line(Vector2(0.0, floor_y), Vector2(sz.x, floor_y), Color("#6e4323"), 2.0)
+
+	# Full miniature_showcase drawn crisp at 1.85x
+	var sc_tex: Texture2D = _tex.get("showcase")
+	if sc_tex != null:
+		var sc_sz: Vector2 = sc_tex.get_size() * zoom
+		var sc_base: Vector2 = _inset_to_local(Vector2(346.0, 188.0), focus_world, zoom, sz)
+		c.draw_texture_rect(sc_tex, Rect2(sc_base.x - sc_sz.x * 0.5, sc_base.y - sc_sz.y, sc_sz.x, sc_sz.y), false)
+
+	# Visibly smaller Miniature Double inside the zoomed showcase glass (0.36 * 1.85 scale)
+	var d_tex: Texture2D = _double_sprite.texture
+	if d_tex != null:
+		var d_sz: Vector2 = d_tex.get_size() * (0.36 * zoom)
+		var d_pos: Vector2 = _inset_to_local(Vector2(346.0, 149.0), focus_world, zoom, sz)
+		c.draw_texture_rect(d_tex, Rect2(d_pos.x - d_sz.x * 0.5, d_pos.y - d_sz.y, d_sz.x, d_sz.y), false)
+
+	# Original Girl standing beside showcase in close-up inset so floor impact near her feet is obvious!
+	var g_tex: Texture2D = _girl_sprite.texture
+	if g_tex != null:
+		var g_sz: Vector2 = g_tex.get_size() * zoom
+		var g_pos: Vector2 = _inset_to_local(_girl_node.position, focus_world, zoom, sz)
+		c.draw_texture_rect(g_tex, Rect2(g_pos.x - g_sz.x * 0.5, g_pos.y - g_sz.y, g_sz.x, g_sz.y), false, Color.WHITE)
+
+	# Crisp zoomed paper ball held inside her throwing hand then falling downward onto oak floor near Girl's feet!
+	if _beat == Beat.PAPER_BALL:
+		var p_tex: Texture2D = _tex.get("paper_ball")
+		if p_tex != null:
+			var p_pos: Vector2 = _inset_to_local(_paper_ball_pos, focus_world, zoom, sz)
+			var p_sz: Vector2 = p_tex.get_size() * zoom
+			c.draw_circle(p_pos, 10.0, Color(1.0, 0.96, 0.82, 0.28))
+			c.draw_texture_rect(p_tex, Rect2(p_pos - p_sz * 0.5, p_sz), false)
+
+	# Glass reflection streak over showcase front in inset
+	var glass_tl: Vector2 = _inset_to_local(Vector2(323.0, 110.0), focus_world, zoom, sz)
+	c.draw_rect(Rect2(glass_tl, Vector2(46.0, 44.0) * zoom), Color(0.75, 0.90, 1.0, 0.12))
+
+
+func _draw_unfolded_note() -> void:
+	# Legible, uneven pixel-handwritten parchment note reading EXACTLY: "I WILL REPLACE YOU SOON."
+	var c := _note_canvas
+	var sz := c.size
+	var paper := Color("#f5ebd2")
+	var crease_dark := Color("#d8cab0")
+	var crease_light := Color("#fff8e6")
+	var ink := Color("#23151d")
+
+	c.draw_rect(Rect2(Vector2.ZERO, sz), Color("#30222b"))
+	c.draw_rect(Rect2(Vector2(2.0, 2.0), sz - Vector2(4.0, 4.0)), paper)
+
+	# Crumple / fold crease lines across the unfolded paper
+	c.draw_line(Vector2(2.0, sz.y * 0.5), Vector2(sz.x - 2.0, sz.y * 0.48), crease_dark, 2.0)
+	c.draw_line(Vector2(sz.x * 0.49, 2.0), Vector2(sz.x * 0.51, sz.y - 2.0), crease_dark, 2.0)
+	c.draw_line(Vector2(14.0, 6.0), Vector2(sz.x * 0.50, sz.y * 0.49), crease_light, 1.5)
+	c.draw_line(Vector2(sz.x - 16.0, sz.y - 8.0), Vector2(sz.x * 0.50, sz.y * 0.49), crease_dark, 1.5)
+
+	# Hand-drawn jagged pixel handwriting at exact spelling: "I WILL REPLACE YOU SOON."
+	var font := ThemeDB.fallback_font
+	if font != null:
+		var lines := [
+			{"txt": "I WILL", "y": 42.0},
+			{"txt": "REPLACE YOU", "y": 68.0},
+			{"txt": "SOON.", "y": 94.0},
+		]
+		for row in lines:
+			var s := String(row["txt"])
+			var total_w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x + float(s.length() - 1) * 1.5
+			var cx := (sz.x - total_w) * 0.5
+			var base_y := float(row["y"])
+			for idx in range(s.length()):
+				var ch := s.substr(idx, 1)
+				var jy := float(((idx * 3 + int(base_y)) % 3) - 1) * 1.2
+				c.draw_string(font, Vector2(cx, base_y + jy), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, ink)
+				cx += font.get_char_size(ch.unicode_at(0), 14).x + 1.5
+
+
+# ── Exact Bedroom Backdrop & Effects ─────────────────────────────────────────
 
 func _draw_bedroom_bg(c: Node2D) -> void:
 	var bg: Texture2D = _tex.get("bed_room", null)
@@ -852,9 +1079,13 @@ func _draw_bedroom_ladder(c: Node2D) -> void:
 
 
 func _draw_glass_sheen() -> void:
-	# Keeps the Double visually inside behind the showcase glass pane
 	_showcase_glass_overlay.draw_rect(Rect2(-22.0, -76.0, 44.0, 40.0), Color(0.75, 0.88, 0.96, 0.14))
 	_showcase_glass_overlay.draw_line(Vector2(-18.0, -72.0), Vector2(-6.0, -60.0), Color(1.0, 1.0, 1.0, 0.30), 2.0)
+
+
+func _draw_paper_trail() -> void:
+	for pt in _paper_trail_pts:
+		_paper_trail_fx.draw_rect(Rect2(pt - Vector2(1.5, 1.5), Vector2(3.0, 3.0)), Color(1.0, 0.98, 0.90, 0.55))
 
 
 func _draw_sunbeams() -> void:

@@ -26,7 +26,7 @@ func _run_checks() -> void:
 		gs.lamp_puzzle_solved = true
 		gs.miniature_double_seen = false
 
-	# 1. Verify standalone scene fixed camera, assets, all 5 beats, creepy smile, and paper ball landing
+	# 1. Verify standalone scene fixed camera, 2.2x throw zoom inset, Beat 5 note reveal ("I WILL REPLACE YOU SOON."), Beat 6 ending hold
 	var packed := load("res://scenes/MiniatureDoubleSequence.tscn") as PackedScene
 	_assert(packed != null, "MiniatureDoubleSequence.tscn should load")
 	if packed == null:
@@ -39,36 +39,46 @@ func _run_checks() -> void:
 	await process_frame
 
 	_assert(seq._missing_assets.is_empty(), "No missing assets: %s" % str(seq._missing_assets))
-	_assert(seq._cam != null and seq._cam.position.is_equal_approx(Vector2(320.0, 180.0)) and seq._cam.zoom.is_equal_approx(Vector2.ONE), "Camera must remain strictly fixed at center 1.0x zoom")
+	_assert(seq._cam != null and seq._cam.position.is_equal_approx(Vector2(320.0, 180.0)) and seq._cam.zoom.is_equal_approx(Vector2.ONE), "Main room camera must stay strictly fixed at center 1.0x zoom")
 	_assert(seq._double_sprite != null and seq._double_sprite.scale.x < 0.5, "Miniature double must remain visibly smaller inside miniature house")
 
 	var beats_seen := {}
+	var saw_zoom_inset := false
 	var saw_paper_fly := false
 	var saw_creepy_smile := false
-	for _i in range(160):
+	var saw_unfolded_note := false
+	for _i in range(210):
 		await create_timer(0.1).timeout
 		beats_seen[seq._beat] = true
 		if not (seq._cam.position.is_equal_approx(Vector2(320.0, 180.0)) and seq._cam.zoom.is_equal_approx(Vector2.ONE)):
-			_fail("Camera moved or zoomed during playback!")
+			_fail("Main room camera moved or zoomed during playback!")
+		if seq._zoom_inset_panel.visible:
+			saw_zoom_inset = true
 		if seq._double_sprite.texture == seq._tex.get("double_creepy"):
 			saw_creepy_smile = true
 		if seq._beat == DoubleScript.Beat.PAPER_BALL and seq._paper_ball_node.visible:
 			saw_paper_fly = true
-		if seq._beat == DoubleScript.Beat.FINAL_REVEAL and seq._can_finish:
+		if seq._beat == DoubleScript.Beat.REVEAL_MESSAGE and seq._note_panel.visible:
+			saw_unfolded_note = true
+		if seq._beat == DoubleScript.Beat.ENDING_SHOT and seq._can_finish:
 			break
 
 	_assert(beats_seen.has(DoubleScript.Beat.DISCOVERY), "Beat 1 DISCOVERY observed")
 	_assert(beats_seen.has(DoubleScript.Beat.SPOT_DOUBLE), "Beat 2 SPOT_DOUBLE observed")
 	_assert(beats_seen.has(DoubleScript.Beat.CREEPY_SMILE), "Beat 3 CREEPY_SMILE observed")
 	_assert(beats_seen.has(DoubleScript.Beat.PAPER_BALL), "Beat 4 PAPER_BALL observed")
-	_assert(beats_seen.has(DoubleScript.Beat.FINAL_REVEAL), "Beat 5 FINAL_REVEAL observed")
-	_assert(saw_creepy_smile, "Miniature girl should develop creepy smile")
-	_assert(saw_paper_fly and seq._paper_ball_node.visible and seq._paper_ball_node.position.y >= 200.0, "Paper ball should land on real bedroom floor near feet")
-	_assert(seq._double_sprite.texture == seq._tex.get("double_creepy"), "Miniature double should retain creepy smile in final frame")
+	_assert(beats_seen.has(DoubleScript.Beat.REVEAL_MESSAGE), "Beat 5 REVEAL_MESSAGE observed")
+	_assert(beats_seen.has(DoubleScript.Beat.ENDING_SHOT), "Beat 6 ENDING_SHOT observed")
+	_assert(saw_zoom_inset, "2.2x Showcase zoom inset should highlight double and paper throw clearly")
+	_assert(saw_creepy_smile, "Miniature girl should develop wide creepy smile")
+	_assert(saw_paper_fly, "Paper ball should travel downwards out of showcase")
+	_assert(saw_unfolded_note and seq._note_panel.visible, "Unfolded handwritten note ('I WILL REPLACE YOU SOON.') must remain visible in ending shot")
+	_assert(seq._double_sprite.texture == seq._tex.get("double_creepy"), "Miniature double should retain creepy smile in ending shot")
+	_assert(seq._girl_sprite.texture == seq._tex.get("girl_fear"), "Original girl should appear shocked/frightened in ending shot")
 	seq.queue_free()
 	await process_frame
 
-	# 2. Verify Bedroom showcase hook triggers embedded sequence cleanly after Lamp puzzle
+	# 2. Verify Bedroom showcase hook triggers embedded sequence cleanly
 	var am := root.get_node_or_null("AudioManager")
 	if am != null and am.has_method("PlayMusic"):
 		am.PlayMusic("calm")
