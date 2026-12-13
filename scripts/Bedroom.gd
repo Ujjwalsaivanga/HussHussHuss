@@ -147,7 +147,7 @@ func _get_room_interactable() -> Dictionary:
 	if player == null:
 		return {}
 	if _can_interact_lamp() and player.global_position.distance_to(_lamp_world_pos()) <= LAMP_INTERACT_RADIUS:
-		return {"type": "lamp_puzzle", "label": "E - Use Table Lamp (First Ripple)"}
+		return {"type": "lamp_puzzle", "label": "E / Click - Use Table Lamp (Counterbalance)"}
 	if _can_inspect_showcase() and player.global_position.distance_to(_showcase_world_pos()) <= SHOWCASE_INTERACT_RADIUS:
 		return {"type": "showcase_double", "label": "E / Click - Inspect Miniature Showcase"}
 	return {}
@@ -225,11 +225,12 @@ func _open_lamp_puzzle() -> void:
 	_play_sfx("ui", "interact")
 	_lamp_modal = MiniatureTaskModal.launch(
 		self,
-		MiniaturePuzzle.Stage.INTRO,
+		MiniaturePuzzle.Stage.SEESAW,
 		Callable(self, "_on_lamp_puzzle_completed"),
 		true,
 		1.2
 	)
+	_lamp_modal.lbl_caption.text = "Counterbalance the plank with the heavy boxes, jump the hurdle, and reach the gate to restore gravity!"
 	_lamp_modal.task_closed.connect(_on_lamp_modal_closed)
 
 

@@ -19,7 +19,7 @@ const T_DISCOVERY := 2.40
 const T_SPOT_DOUBLE := 2.25
 const T_CREEPY_SMILE := 3.45
 const T_PAPER_BALL := 2.85
-const T_REVEAL_MESSAGE := 4.40
+const T_REVEAL_MESSAGE := 4.70
 
 var is_embedded: bool = false
 var _standalone_done: bool = false
@@ -321,7 +321,7 @@ func _build_bedroom_fixed_stage() -> void:
 
 	_double_node = Node2D.new()
 	_double_node.name = "MiniatureDouble"
-	_double_node.position = Vector2(0.0, -39.0)
+	_double_node.position = Vector2(0.0, -43.0)
 	_double_node.z_index = 2
 	_double_sprite = Sprite2D.new()
 	_double_sprite.texture = _tex.get("double_away")
@@ -718,7 +718,7 @@ func _enter_beat(new_beat: int) -> void:
 			_set_girl_expr("curious")
 			_set_double_expr("away")
 			_set_banner("")
-			_say("Girl", "Everything in the room settled... Let me examine the miniature house closely.")
+			_say("Girl", "Everything in the room settled... Let me examine the miniature room closely.")
 			create_tween().set_trans(Tween.TRANS_SINE).tween_property(_girl_node, "position:x", 309.0, 1.4)
 
 		Beat.SPOT_DOUBLE:
@@ -731,7 +731,7 @@ func _enter_beat(new_beat: int) -> void:
 			_set_girl_expr("surprised")
 			_set_double_expr("away")
 			_set_banner("A TINY FIGURE STANDS INSIDE...", Color("#ffe08a"))
-			_say("Girl", "Hold on... is that a miniature version of ME standing inside the tiny rooms?!")
+			_say("Girl", "Hold on... is that a miniature version of ME standing inside my miniature bedroom?!")
 			var rise_tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE)
 			rise_tw.tween_property(_girl_node, "position:x", 305.0, 0.7)
 			rise_tw.tween_property(_girl_node, "rotation_degrees", -1.5, 0.9)
@@ -851,6 +851,9 @@ func _process(delta: float) -> void:
 				_paper_ball_pos = Vector2(340.0, 134.0)
 			else:
 				_set_double_expr("creepy")
+				if not _paper_land_sfx_done:
+					_paper_land_sfx_done = true
+					_play_sfx("story", "paper_drop_eerie")
 				var fly_p := clampf((_beat_t - 0.65) / 1.10, 0.0, 1.0)
 				var arc_x := lerpf(340.0, 321.0, fly_p)
 				var arc_y := lerpf(134.0, 204.0, fly_p * fly_p) - sin(minf(fly_p, 0.8) * PI / 0.8) * 14.0
@@ -861,9 +864,6 @@ func _process(delta: float) -> void:
 				if _paper_trail_pts.is_empty() or _paper_trail_pts[-1].distance_to(_paper_ball_pos) >= 8.0:
 					_paper_trail_pts.append(_paper_ball_pos)
 					_paper_trail_fx.queue_redraw()
-				if fly_p >= 0.84 and not _paper_land_sfx_done:
-					_paper_land_sfx_done = true
-					_play_sfx("story", "paper_land")
 			_paper_ball_node.position = _paper_ball_pos
 			if _beat_t >= T_PAPER_BALL:
 				_enter_beat(Beat.REVEAL_MESSAGE)
@@ -884,9 +884,9 @@ func _process(delta: float) -> void:
 				btw.tween_property(_girl_node, "position:y", 200.0, 0.42)
 				btw.tween_property(_girl_node, "rotation_degrees", 0.0, 0.18)
 
-			if not _paper_unfold_sfx_done and _beat_t >= 2.05:
+			if not _paper_unfold_sfx_done and _beat_t >= 1.90:
 				_paper_unfold_sfx_done = true
-				_play_sfx("story", "paper_unfold")
+				_play_sfx("story", "paper_open_buildup")
 				_note_panel.visible = true
 				_note_panel.position = Vector2(368.0, 62.0)
 				_note_panel.scale = Vector2(0.18, 0.18)
@@ -895,11 +895,13 @@ func _process(delta: float) -> void:
 				uw.tween_property(_note_panel, "scale", Vector2.ONE, 0.45)
 				_say("Girl", "\"I WILL REPLACE YOU SOON.\"... What?!")
 
-			if not _read_shock_done and _beat_t >= 3.15:
+			if not _read_shock_done and _beat_t >= 3.20:
 				_read_shock_done = true
 				_set_girl_expr("fear")
 				_show_emote("!", 1.0)
-				_play_sfx("story", "chit_shimmer")
+				var pw := create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+				_note_panel.scale = Vector2(1.07, 1.07)
+				pw.tween_property(_note_panel, "scale", Vector2.ONE, 0.25)
 				_set_banner("I WILL REPLACE YOU SOON.", Color("#ff6e82"))
 
 			if _beat_t >= T_REVEAL_MESSAGE:
@@ -980,11 +982,11 @@ func _draw_zoom_inset() -> void:
 		var sc_base: Vector2 = _inset_to_local(Vector2(346.0, 188.0), focus_world, zoom, sz)
 		c.draw_texture_rect(sc_tex, Rect2(sc_base.x - sc_sz.x * 0.5, sc_base.y - sc_sz.y, sc_sz.x, sc_sz.y), false)
 
-	# Visibly smaller Miniature Double inside the zoomed showcase glass (0.36 * 1.85 scale)
+	# Visibly smaller Miniature Double inside the zoomed showcase bedroom diorama (0.36 * 1.85 scale)
 	var d_tex: Texture2D = _double_sprite.texture
 	if d_tex != null:
 		var d_sz: Vector2 = d_tex.get_size() * (0.36 * zoom)
-		var d_pos: Vector2 = _inset_to_local(Vector2(346.0, 149.0), focus_world, zoom, sz)
+		var d_pos: Vector2 = _inset_to_local(Vector2(346.0, 145.0), focus_world, zoom, sz)
 		c.draw_texture_rect(d_tex, Rect2(d_pos.x - d_sz.x * 0.5, d_pos.y - d_sz.y, d_sz.x, d_sz.y), false)
 
 	# Original Girl standing beside showcase in close-up inset so floor impact near her feet is obvious!

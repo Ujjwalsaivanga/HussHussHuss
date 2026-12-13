@@ -103,14 +103,15 @@ func _run_checks() -> void:
 	_assert(not bed.call("_can_inspect_showcase"), "Showcase must stay locked before lamp puzzle is solved")
 	_assert(String(bed.call("_get_room_interactable").get("type", "")) != "showcase_double", "Showcase interactable must stay hidden before lamp solve")
 
-	# Solve lamp puzzle at table lamp -> triggers story_step 4 and 1.2s restore_gravity()
+	# Solve lamp puzzle (Stage.SEESAW) at table lamp -> triggers story_step 4 and 1.2s restore_gravity()
 	bed.player.global_position = bed.room_world.to_global(Vector2(276.0, 182.0))
 	bed.call("_open_lamp_puzzle")
 	await process_frame
 	var lamp_modal: MiniatureTaskModal = bed.get("_lamp_modal")
 	_assert(lamp_modal != null, "Bedroom lamp puzzle modal should open")
 	if lamp_modal != null:
-		lamp_modal.puzzle.call("_finish_current_stage", MiniaturePuzzle.Stage.INTRO, MiniaturePuzzle.Stage.POUR)
+		_assert(int(lamp_modal.get_state().get("stage", -1)) == MiniaturePuzzle.Stage.SEESAW, "Bedroom lamp modal should run Stage.SEESAW (Counterbalance)")
+		lamp_modal.puzzle.call("_finish_current_stage", MiniaturePuzzle.Stage.SEESAW, MiniaturePuzzle.Stage.RELAY)
 		await create_timer(1.35).timeout
 
 	# Mid-gravity-restore (_is_restoring == true), showcase must still stay locked
