@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="The Butterfly Effect"
-run/main_scene="res://scenes/Attic.tscn"
+run/main_scene="res://scenes/IntroSequence.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 
 [autoload]

@@ -7,12 +7,14 @@
 | Asset Path | Creator / Source | License | Notes |
 | --- | --- | --- | --- |
 | `assets/audio/music/calm.ogg` | _User-supplied_ | _TBD_ | Early-game warm theme |
+| `assets/audio/music/intro_calm.wav` | Project-generated (Python synthesis) | CC0 / Original | Warm bedroom storybook intro piano/celesta loop |
+| `assets/audio/music/dramatic.wav` | Project-generated (Python synthesis) | CC0 / Original | Dramatic orchestral reality-tilt & climax loop |
 | `assets/audio/music/unsettling.ogg` | _User-supplied_ | _TBD_ | Mid-game tension theme |
 | `assets/audio/music/chase.ogg` | _User-supplied_ | _TBD_ | High-tension chase theme |
 | `assets/audio/music/puzzle.wav` | Project-generated (Python synthesis) | CC0 / Original | Cheeky, tangy puzzle / minigame loop |
 | `assets/audio/sfx/ui/{interact,success,fail,tick}.wav` | Project-generated (Python synthesis) | CC0 / Original | UI & chase timer SFX |
-| `assets/audio/sfx/world/{miniature_tilt,fire_lit,fire_crackle,glass_shatter,door_open,knock,light_flicker}.wav` | Project-generated (Python synthesis) | CC0 / Original | World & environmental SFX |
-| `assets/audio/sfx/story/{room_rumble,chit_shimmer,evil_laugh,clang,rumble,gravity_restore}.wav` | Project-generated (Python synthesis) | CC0 / Original | Story, transition & horror beat SFX |
+| `assets/audio/sfx/world/{miniature_tilt,fire_lit,fire_crackle,glass_shatter,door_open,knock,light_flicker,cart_roll,cart_lock,sink_leak,sink_fixed}.wav` | Project-generated (Python synthesis) | CC0 / Original | World, cart & sink leak SFX |
+| `assets/audio/sfx/story/{room_rumble,chit_shimmer,evil_laugh,clang,rumble,gravity_restore,paper_land,paper_unfold,creepy_sting,paper_drop_eerie,paper_open_buildup}.wav` | Project-generated (Python synthesis) | CC0 / Original | Story, transition, paper reveal & horror beat SFX |
 | `assets/audio/sfx/footsteps/{player_run,counterpart_walk}.wav` | Project-generated (Python synthesis) | CC0 / Original | Footstep SFX |
 | `assets/audio/voice/{darling_hide,know_youre_in_there,ending_whisper}.wav` | _TBD (User voice/dialogue)_ | _TBD_ | Character voice lines |
 

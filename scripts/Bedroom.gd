@@ -4,6 +4,8 @@ const LADDER_POS := Vector2(492.0, 154.0)
 const DOOR_POS := Vector2(76.0, 154.0)
 const LAMP_POS := Vector2(276.0, 166.0)
 const LAMP_INTERACT_RADIUS := 54.0
+const SHOWCASE_POS := Vector2(346.0, 188.0)
+const SHOWCASE_INTERACT_RADIUS := 56.0
 const SUITCASE_POS := Vector2(104.0, 260.0)
 const SUITCASE_INTERACT_RADIUS := 54.0
 const NOTICE_BOARD_POS := Vector2(414.0, 84.0)
@@ -22,6 +24,11 @@ var _lamp_sprite: Sprite2D
 var _lamp_mat: ShaderMaterial
 var _lamp_modal: MiniatureTaskModal
 var _lamp_won_pending_restore: bool = false
+var _showcase_sprite: Sprite2D
+var _showcase_mat: ShaderMaterial
+var _showcase_hint_node: Node2D
+var _showcase_pulse_t: float = 0.0
+var _double_seq: MiniatureDoubleSequence = null
 var _notice_board_sprite: Sprite2D
 var _notice_board_mat: ShaderMaterial
 var _notice_hook_node: Node2D
@@ -113,6 +120,25 @@ func _ready() -> void:
 			_lamp_mat = _make_outline_mat()
 			_lamp_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 			_lamp_sprite.material = _lamp_mat
+		var sc_body := room_world.get_node_or_null("Prop_miniature_showcase")
+		if sc_body != null:
+			for ch in sc_body.get_children():
+				if ch is Sprite2D and (ch as Sprite2D).texture != null and (ch as Sprite2D).texture.get_height() >= 60:
+					_showcase_sprite = ch as Sprite2D
+					break
+		if _showcase_sprite != null:
+			_showcase_mat = _make_outline_mat()
+			_showcase_mat.set_shader_parameter("outline_color", Color("#a8d6ff"))
+			_showcase_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			_showcase_sprite.material = _showcase_mat
+		if sc_body != null:
+			_showcase_hint_node = Node2D.new()
+			_showcase_hint_node.name = "ShowcaseDoubleHint"
+			_showcase_hint_node.position = Vector2(0.0, -56.0)
+			_showcase_hint_node.z_index = 2
+			_showcase_hint_node.visible = false
+			_showcase_hint_node.draw.connect(_draw_showcase_hint)
+			sc_body.add_child(_showcase_hint_node)
 		_setup_notice_board()
 		_setup_post_hide_seek_bedroom()
 	var gs_ready := _get_game_state()
@@ -229,10 +255,29 @@ func _process(delta: float) -> void:
 	super._process(delta)
 	var dt := minf(delta, 0.05)
 	_sway_time += dt
+	_showcase_pulse_t += dt
 	var gs := _get_game_state()
 	var near_lamp := player != null and _can_interact_lamp() and player.global_position.distance_to(_lamp_world_pos()) <= LAMP_INTERACT_RADIUS
 	if _lamp_mat != null:
 		_lamp_mat.set_shader_parameter("outline_alpha", 1.0 if not _modal_open and near_lamp else 0.0)
+	var can_sc := _can_inspect_showcase()
+	if _showcase_hint_node != null:
+		_showcase_hint_node.visible = can_sc and not _modal_open
+		if _showcase_hint_node.visible:
+			_showcase_hint_node.queue_redraw()
+	if _showcase_mat != null and player != null:
+		if not _modal_open and can_sc:
+			var near_sc := player.global_position.distance_to(_showcase_world_pos()) <= SHOWCASE_INTERACT_RADIUS
+			if near_sc:
+				_showcase_mat.set_shader_parameter("outline_color", Color("#ffe08a"))
+				_showcase_mat.set_shader_parameter("outline_alpha", 1.0)
+				if _dialogue_panel != null and _dialogue_panel.visible and _dialogue_label != null and "miniature showcase" in _dialogue_label.text:
+					_dialogue_panel.visible = false
+			else:
+				_showcase_mat.set_shader_parameter("outline_color", Color("#a8d6ff"))
+				_showcase_mat.set_shader_parameter("outline_alpha", 0.42 + 0.34 * sin(_showcase_pulse_t * 4.5))
+		else:
+			_showcase_mat.set_shader_parameter("outline_alpha", 0.0)
 	if _drawer_mat != null and player != null:
 		var near_drawer := not _can_interact_lamp() and gs != null and bool(gs.dreamcatcher_hung) and player.global_position.distance_to(_drawer_world_pos()) <= DRAWER_INTERACT_RADIUS
 		_drawer_mat.set_shader_parameter("outline_alpha", 1.0 if not _modal_open and near_drawer else 0.0)
@@ -249,6 +294,15 @@ func _process(delta: float) -> void:
 	_update_hanging_dreamcatcher_sway(dt)
 	_update_drawer_dust(dt)
 	_update_key_reaction_flicker(dt)
+
+
+func _draw_showcase_hint() -> void:
+	if _showcase_hint_node == null:
+		return
+	var pulse := 0.55 + 0.35 * sin(_showcase_pulse_t * 4.2)
+	_showcase_hint_node.draw_rect(Rect2(-6.0, -14.0, 12.0, 18.0), Color(0.18, 0.09, 0.30, 0.55 * pulse))
+	_showcase_hint_node.draw_rect(Rect2(-2.0, -9.0, 2.0, 2.0), Color(1.0, 0.28, 0.36, 0.85 * pulse))
+	_showcase_hint_node.draw_rect(Rect2(1.0, -9.0, 2.0, 2.0), Color(1.0, 0.28, 0.36, 0.85 * pulse))
 
 
 func _is_near_notice_board() -> bool:
@@ -269,11 +323,24 @@ func _lamp_world_pos() -> Vector2:
 	return room_world.to_global(LAMP_POS) if room_world != null else LAMP_POS
 
 
+func _can_inspect_showcase() -> bool:
+	var gs := _get_game_state()
+	if gs == null or _is_restoring:
+		return false
+	return bool(gs.lamp_puzzle_solved) and not bool(gs.miniature_double_seen) and not bool(gs.hide_seek_done)
+
+
+func _showcase_world_pos() -> Vector2:
+	return room_world.to_global(SHOWCASE_POS) if room_world != null else SHOWCASE_POS
+
+
 func _get_room_interactable() -> Dictionary:
 	if player == null or _hang_animating:
 		return {}
 	if _can_interact_lamp() and player.global_position.distance_to(_lamp_world_pos()) <= LAMP_INTERACT_RADIUS:
-		return {"type": "lamp_puzzle", "label": "E - Use Table Lamp (First Ripple)"}
+		return {"type": "lamp_puzzle", "label": "E / Click - Use Table Lamp (Counterbalance)"}
+	if _can_inspect_showcase() and player.global_position.distance_to(_showcase_world_pos()) <= SHOWCASE_INTERACT_RADIUS:
+		return {"type": "showcase_double", "label": "E / Click - Inspect Miniature Showcase"}
 	var gs := _get_game_state()
 	if not _can_interact_lamp() and gs != null and bool(gs.dreamcatcher_hung) and player.global_position.distance_to(_drawer_world_pos()) <= DRAWER_INTERACT_RADIUS:
 		return {"type": "drawer", "label": "E: open"}
@@ -316,6 +383,8 @@ func _on_room_interact(data: Dictionary) -> void:
 	var typ := String(data.get("type", ""))
 	if typ == "lamp_puzzle":
 		_open_lamp_puzzle()
+	elif typ == "showcase_double":
+		_open_miniature_double_sequence()
 	elif typ == "drawer":
 		_interact_with_drawer()
 	elif typ == "suitcase":
@@ -363,6 +432,16 @@ func _on_room_click_custom(room_local_pos: Vector2) -> bool:
 		elif gs != null:
 			gs.say("Girl", "I should walk closer to look at the board.")
 		return true
+	if _can_inspect_showcase():
+		var sc_rect := Rect2(SHOWCASE_POS.x - 32.0, SHOWCASE_POS.y - 96.0, 64.0, 102.0)
+		if sc_rect.has_point(room_local_pos):
+			if player != null and player.global_position.distance_to(_showcase_world_pos()) <= SHOWCASE_INTERACT_RADIUS + 8.0:
+				_open_miniature_double_sequence()
+			else:
+				var gs := _get_game_state()
+				if gs != null:
+					gs.say("Girl", "I should walk closer to inspect the miniature showcase.")
+			return true
 	var drawer_rect := Rect2(DRAWER_POS.x - 22.0, DRAWER_POS.y - 46.0, 44.0, 50.0)
 	if not _can_interact_lamp() and drawer_rect.has_point(room_local_pos):
 		var gs_d := _get_game_state()
@@ -386,6 +465,37 @@ func _on_room_click_custom(room_local_pos: Vector2) -> bool:
 		if gs != null:
 			gs.say("Girl", "I should walk closer to the table lamp.")
 	return true
+
+
+func _open_miniature_double_sequence() -> void:
+	if not _can_inspect_showcase():
+		return
+	if _double_seq != null and is_instance_valid(_double_seq):
+		return
+	if player != null:
+		var look_dir := _showcase_world_pos() - player.global_position
+		if look_dir.length_squared() > 1.0:
+			player.set_facing(look_dir)
+	_play_sfx("ui", "interact")
+	set_modal_open(true)
+	if _hud_layer != null:
+		_hud_layer.visible = false
+	_double_seq = MiniatureDoubleSequence.launch(self)
+	_double_seq.sequence_finished.connect(_on_miniature_double_finished)
+
+
+func _on_miniature_double_finished() -> void:
+	_double_seq = null
+	if _hud_layer != null:
+		_hud_layer.visible = true
+	set_modal_open(false)
+	if player != null:
+		player.set_emotion(Player.Emotion.FEARED)
+	var gs := _get_game_state()
+	if gs != null:
+		gs.miniature_double_seen = true
+		gs.set_objective("Head downstairs to the Living Room.")
+		gs.say("Girl", "A crumpled paper ball near my feet... How did she throw something into the real world?!")
 
 
 func _interact_with_notice_board() -> void:
@@ -444,11 +554,12 @@ func _open_lamp_puzzle() -> void:
 	_play_sfx("ui", "interact")
 	_lamp_modal = MiniatureTaskModal.launch(
 		self,
-		MiniaturePuzzle.Stage.INTRO,
+		MiniaturePuzzle.Stage.SEESAW,
 		Callable(self, "_on_lamp_puzzle_completed"),
 		true,
 		1.2
 	)
+	_lamp_modal.lbl_caption.text = "Counterbalance the plank with the heavy boxes, jump the hurdle, and reach the gate to restore gravity!"
 	_lamp_modal.task_closed.connect(_on_lamp_modal_closed)
 
 

@@ -248,7 +248,7 @@ func PlayMusic(state: String) -> void:
 
 	if _tension_mode and state != "tension":
 		return
-	if state not in ["calm", "unsettling", "chase", "puzzle", "tension"]:
+	if state not in ["calm", "unsettling", "chase", "puzzle", "tension", "intro_calm", "dramatic"]:
 		push_warning("audio: unknown music state '%s'" % state)
 		return
 
@@ -293,14 +293,14 @@ func PlayMusic(state: String) -> void:
 	_current_music_state = state
 	_music_player.bus = "Music"
 
-	# From silence or hard cut to chase: immediate playback at MUSIC_VOLUME_DB, no crossfade
-	if prev_state == "stop" or state == "chase":
+	# From silence or hard cut to chase/dramatic: immediate playback at MUSIC_VOLUME_DB, no crossfade
+	if prev_state == "stop" or state in ["chase", "dramatic"]:
 		_music_player.stop()
 		_music_player.stream = stream
 		_music_player.volume_db = MUSIC_VOLUME_DB
 		_music_player.play()
-		if state == "chase":
-			print("[AudioManager] PlayMusic(chase) — hard cut, volume_db=%.2f" % _music_player.volume_db)
+		if state in ["chase", "dramatic"]:
+			print("[AudioManager] PlayMusic(%s) — hard cut, volume_db=%.2f" % [state, _music_player.volume_db])
 		else:
 			print("[AudioManager] PlayMusic(%s) — started from stop, volume_db=%.2f" % [state, _music_player.volume_db])
 		return

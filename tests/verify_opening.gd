@@ -189,7 +189,7 @@ func _init() -> void:
 	attic.queue_free()
 	await process_frame
 
-	# 5. Test Bedroom Lamp Puzzle (Stage.INTRO after chit_collected) -> restore_gravity() at story_step >= 4
+	# 5. Test Bedroom Lamp Puzzle (Stage.SEESAW after chit_collected) -> restore_gravity() at story_step >= 4
 	var bed_ps := load("res://scenes/Bedroom.tscn") as PackedScene
 	var bed := bed_ps.instantiate() as RoomBase
 	root.add_child(bed)
@@ -214,19 +214,19 @@ func _init() -> void:
 	if lamp_modal == null or not bed.get("_modal_open") or not bed.player.movement_locked:
 		errors.append("Bedroom lamp puzzle modal did not open cleanly")
 	else:
-		if int(lamp_modal.get_state().get("stage", -1)) != MiniaturePuzzle.Stage.INTRO or not lamp_modal.puzzle.single_level_mode:
-			errors.append("Bedroom lamp modal did not launch Stage.INTRO in single_level_mode")
+		if int(lamp_modal.get_state().get("stage", -1)) != MiniaturePuzzle.Stage.SEESAW or not lamp_modal.puzzle.single_level_mode:
+			errors.append("Bedroom lamp modal did not launch Stage.SEESAW in single_level_mode")
 		# Cancel without solving -> gravity remains flipped
 		lamp_modal.close_task()
 		await process_frame
 		if bool(gs.get("lamp_puzzle_solved")) or int(gs.get("story_step")) >= 4:
 			errors.append("Closing lamp modal early should not mark solved or restore gravity")
 
-		# Re-open and solve Stage.INTRO -> auto-closes after 1.2s and triggers restore_gravity()
+		# Re-open and solve Stage.SEESAW -> auto-closes after 1.2s and triggers restore_gravity()
 		bed.call("_open_lamp_puzzle")
 		await process_frame
 		lamp_modal = bed.get("_lamp_modal")
-		lamp_modal.puzzle.call("_finish_current_stage", MiniaturePuzzle.Stage.INTRO, MiniaturePuzzle.Stage.POUR)
+		lamp_modal.puzzle.call("_finish_current_stage", MiniaturePuzzle.Stage.SEESAW, MiniaturePuzzle.Stage.RELAY)
 		await create_timer(1.45).timeout
 		if bed.get("_lamp_modal") != null or bed.get("_modal_open"):
 			errors.append("Bedroom lamp modal did not close after win")
