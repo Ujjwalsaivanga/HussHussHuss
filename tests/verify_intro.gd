@@ -37,6 +37,8 @@ func _run_checks() -> void:
 	await process_frame
 	await process_frame
 
+	var am := root.get_node_or_null("AudioManager")
+	_assert(am != null and String(am._current_music_state) == "intro_calm", "Intro should start on 'intro_calm' music (not lofi calm.ogg)")
 	_assert(intro._missing_assets.is_empty(), "No missing textures: %s" % str(intro._missing_assets))
 	_assert(intro._bed_node != null and intro._bed_node.position.is_equal_approx(Vector2(192.0, 216.0)), "Bedroom bed matches Bedroom.gd coordinate")
 	_assert(intro._table_node != null and intro._table_node.position.is_equal_approx(Vector2(276.0, 166.0)), "Bedroom nightstand matches Bedroom.gd coordinate")
@@ -73,7 +75,6 @@ func _run_checks() -> void:
 	var saw_end_shake := false
 	var saw_dramatic_music := false
 	var saw_bold_banner := false
-	var am := root.get_node_or_null("AudioManager")
 	for _i in range(150):
 		await create_timer(0.1).timeout
 		if intro._event_panel.visible and not intro._event_lbl.text.is_empty():

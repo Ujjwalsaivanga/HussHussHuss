@@ -53,8 +53,7 @@ func _seed_missing_music_streams() -> void:
 		"res://assets/audio/music/chase.ogg",
 	]
 	for p in music_paths:
-		var wav_p := p.replace(".ogg", ".wav")
-		if not AudioManager._stream_cache.has(p) and not AudioManager._stream_cache.has(wav_p) and not ResourceLoader.exists(p) and not ResourceLoader.exists(wav_p):
+		if not AudioManager._stream_cache.has(p) and not ResourceLoader.exists(p):
 			print("[TEST] seeding 10s in-memory dummy stream for missing asset: %s" % p)
 			var dummy := _make_dummy_wav(10.0)
 			dummy.resource_path = p

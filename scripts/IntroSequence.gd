@@ -156,9 +156,13 @@ func _ready() -> void:
 	_build_camera_and_lighting()
 	_build_hud()
 
-	var sa := get_node_or_null("/root/StoryAudio")
-	if sa != null and sa.has_method("on_game_start"):
-		sa.on_game_start()
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null and am.has_method("PlayMusic"):
+		am.PlayMusic("intro_calm")
+	else:
+		var sa := get_node_or_null("/root/StoryAudio")
+		if sa != null and sa.has_method("on_game_start"):
+			sa.on_game_start()
 
 	_enter_beat(Beat.ESTABLISH)
 

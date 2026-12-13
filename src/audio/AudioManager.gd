@@ -194,7 +194,7 @@ func PlayMusic(state: String) -> void:
 		StopAllMusic()
 		return
 
-	if state not in ["calm", "unsettling", "chase", "puzzle", "dramatic"]:
+	if state not in ["calm", "unsettling", "chase", "puzzle", "intro_calm", "dramatic"]:
 		push_warning("audio: unknown music state '%s'" % state)
 		return
 
