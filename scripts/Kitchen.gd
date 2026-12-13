@@ -4,11 +4,13 @@ const LEFT_DOOR_POS := Vector2(68.0, 156.0)
 const SINK_SPRITE_POS := Vector2(478.0, 125.0)
 const SINK_INTERACT_POS := Vector2(478.0, 198.0)
 const FRIDGE_NOTE_POS := Vector2(168.0, 143.0)
-const CLOTH_POS := Vector2(396.0, 136.0)
-const CLOTH_INTERACT_POS := Vector2(396.0, 200.0)
+const CLOTH_POS := Vector2(414.0, 123.0)
+const CLOTH_INTERACT_POS := Vector2(414.0, 206.0)
 const INTERACT_RADIUS := 64.0
 const PAPER_POS := CLOTH_POS
 const PUDDLE_POS := Vector2(478.0, 190.0)
+const HIDE_SPOT_POS := Vector2(92.0, 178.0)
+const HIDE_SPOT_RADIUS := 42.0
 
 var _tex := {}
 var _sink_sprite: Sprite2D
@@ -22,7 +24,13 @@ var _sink_outline: ShaderMaterial
 var _fridge_outline: ShaderMaterial
 var _cloth_outline: ShaderMaterial
 var _task_panel: KitchenTaskPanel
+var _sink_modal: MiniatureTaskModal
+var _sink_won_pending: bool = false
+var _sink_sfx_timer: float = 0.08
 var _leak_time: float = 0.0
+var _hide_spot_area: Area2D
+var _hide_spot_fx: Node2D
+var _door_shut_flash: float = 0.0
 var _puddle_alpha: float = 0.56
 var _puddle_scale: float = 1.0
 var _puddle_dry_time: float = 0.0
@@ -59,10 +67,38 @@ func _ready() -> void:
 
 	_setup_room_common()
 	_setup_kitchen_tasks()
+	var gs_ready := _get_game_state()
+	if gs_ready != null:
+		if String(gs_ready.spawn_tag) == "at_sink":
+			gs_ready.spawn_tag = ""
+			_jump_to_kitchen_sink()
+		elif String(gs_ready.spawn_tag) == "at_cloth":
+			gs_ready.spawn_tag = ""
+			_jump_to_kitchen_cloth()
 	if player != null:
 		player.set_darkness_light_enabled(false)
 	if _backdrop != null:
 		_backdrop.queue_redraw()
+
+
+func _jump_to_kitchen_sink() -> void:
+	if player != null and room_world != null:
+		player.global_position = _clamp_to_walkable(room_world.to_global(SINK_INTERACT_POS))
+		player.set_facing(Vector2.UP)
+	if cat != null and player != null:
+		cat.global_position = _clamp_to_walkable(player.global_position + Vector2(-28.0, 6.0))
+		cat.reset_trail()
+	_update_y_sort()
+
+
+func _jump_to_kitchen_cloth() -> void:
+	if player != null and room_world != null:
+		player.global_position = _clamp_to_walkable(room_world.to_global(CLOTH_INTERACT_POS))
+		player.set_facing(Vector2.UP)
+	if cat != null and player != null:
+		cat.global_position = _clamp_to_walkable(player.global_position + Vector2(-28.0, 6.0))
+		cat.reset_trail()
+	_update_y_sort()
 
 
 func _ensure_music_started() -> void:
@@ -95,12 +131,19 @@ func _setup_kitchen_tasks() -> void:
 
 	_cloth_sprite = Sprite2D.new()
 	_cloth_sprite.name = "KitchenCloth"
-	_cloth_sprite.texture = Player._load_tex("res://assets/kitchen/cloth.png")
-	if _cloth_sprite.texture == null:
+	var loaded_cloth := Player._load_tex("res://assets/kitchen/cloth.png")
+	if loaded_cloth == null:
 		var cloth_path := "res://assets/kitchen/cloth.png"
 		_missing_assets.append(cloth_path)
 		_cloth_sprite.texture = Player._create_placeholder_tex(32, 20, Color("#79a99a"))
+	else:
+		_cloth_sprite.texture = loaded_cloth
+		if loaded_cloth.get_width() >= 60 and loaded_cloth.get_height() >= 24:
+			_cloth_sprite.region_enabled = true
+			_cloth_sprite.region_rect = Rect2(0.0, 0.0, float(loaded_cloth.get_width()), 18.0)
 	_cloth_sprite.position = CLOTH_POS
+	_cloth_sprite.scale = Vector2(0.82, 0.72)
+	_cloth_sprite.rotation = 0.0
 	_cloth_sprite.z_as_relative = false
 	_cloth_sprite.z_index = 178
 	_cloth_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -147,6 +190,25 @@ func _setup_kitchen_tasks() -> void:
 	_water_fx.draw.connect(_draw_water_effects)
 	room_world.add_child(_water_fx)
 
+	_hide_spot_area = Area2D.new()
+	_hide_spot_area.name = "HideSpot"
+	_hide_spot_area.position = HIDE_SPOT_POS
+	_hide_spot_area.collision_layer = 2
+	_hide_spot_area.collision_mask = 1
+	var hshape := CircleShape2D.new()
+	hshape.radius = HIDE_SPOT_RADIUS
+	var hcol := CollisionShape2D.new()
+	hcol.shape = hshape
+	_hide_spot_area.add_child(hcol)
+	room_world.add_child(_hide_spot_area)
+
+	_hide_spot_fx = Node2D.new()
+	_hide_spot_fx.name = "HideSpotFX"
+	_hide_spot_fx.z_as_relative = false
+	_hide_spot_fx.z_index = 4
+	_hide_spot_fx.draw.connect(_draw_hide_spot_fx)
+	room_world.add_child(_hide_spot_fx)
+
 	_task_panel = KitchenTaskPanel.new()
 	_task_panel.name = "KitchenTaskPanel"
 	add_child(_task_panel)
@@ -159,28 +221,40 @@ func _setup_kitchen_tasks() -> void:
 
 	var gs := _get_game_state()
 	if gs != null:
+		var in_hide_seek := bool(gs.hide_seek_active)
 		if bool(gs.sink_fixed):
 			_puddle_dry_time = 3.0
 			_puddle_alpha = 0.0
-			if not bool(gs.code_paper_found):
-				gs.set_objective("Look around the kitchen for anything else.")
-			else:
-				gs.set_objective("Open the suitcase in the bedroom.")
-		elif int(gs.story_step) >= 4:
+			if not in_hide_seek and not bool(gs.hide_seek_done):
+				if not bool(gs.board_solved) and not bool(gs.dreamcatcher_collected):
+					gs.set_objective("Find the picture wall in the bedroom.")
+				elif bool(gs.dreamcatcher_collected) and not bool(gs.code_paper_found):
+					gs.set_objective("Something is missing from the dreamcatcher. Search the house.")
+				elif bool(gs.code_paper_found):
+					gs.set_objective("Open the suitcase in the bedroom.")
+		elif int(gs.story_step) >= 4 and not in_hide_seek and not bool(gs.hide_seek_done):
 			gs.set_objective("Check the kitchen. Something is leaking.")
 		if bool(gs.cloth_pulled):
 			_cloth_sprite.visible = false
 			_paper_sprite.visible = not bool(gs.code_paper_found)
-		if not bool(gs.sink_fixed):
-			_play_loop_sfx("world", "sink_drip", -16.0)
+		if not _is_sink_fixed() and not in_hide_seek and ResourceLoader.exists("res://assets/audio/sfx/world/sink_leak.wav"):
+			_play_sfx("world", "sink_leak")
 
 
 func _process(delta: float) -> void:
 	super._process(delta)
 	var dt := minf(delta, 0.05)
+	var gs_proc := _get_game_state()
+	var hide_active := gs_proc != null and bool(gs_proc.hide_seek_active)
 	if not _is_sink_fixed():
 		_leak_time += dt
 		_puddle_scale = clampf(0.76 + _leak_time * 0.008, 0.76, 1.0)
+		if not _modal_open and not hide_active:
+			_sink_sfx_timer -= dt
+			if _sink_sfx_timer <= 0.0:
+				_sink_sfx_timer = 1.55
+				if ResourceLoader.exists("res://assets/audio/sfx/world/sink_leak.wav"):
+					_play_sfx("world", "sink_leak")
 	elif _puddle_dry_time < 3.0:
 		_puddle_dry_time += dt
 		var dry_ratio := clampf(_puddle_dry_time / 3.0, 0.0, 1.0)
@@ -193,11 +267,11 @@ func _process(delta: float) -> void:
 	if _chit_glow_fx != null:
 		_chit_glow_fx.queue_redraw()
 
-	# Dynamic tablecloth flutter & glowing chit pulse
+	# Keep tablecloth seated naturally flat on counter; pulse revealed code chit only
 	var t := Time.get_ticks_msec() * 0.001
 	if _cloth_sprite != null and _cloth_sprite.visible:
-		_cloth_sprite.rotation = sin(t * 2.2) * 0.03
-		_cloth_sprite.position.y = CLOTH_POS.y + sin(t * 3.1) * 0.6
+		_cloth_sprite.rotation = 0.0
+		_cloth_sprite.position = CLOTH_POS
 	if _paper_sprite != null and _paper_sprite.visible:
 		var pulse := 0.32 + 0.03 * sin(t * 5.0)
 		_paper_sprite.scale = Vector2(pulse, pulse)
@@ -217,6 +291,41 @@ func _process(delta: float) -> void:
 			_cloth_outline.set_shader_parameter("outline_alpha", 1.0 if near_cloth and not has_dialogue else 0.0)
 		if _paper_sprite != null and _paper_sprite.material is ShaderMaterial:
 			(_paper_sprite.material as ShaderMaterial).set_shader_parameter("outline_alpha", 1.0 if near_paper and not has_dialogue else 0.0)
+
+	if _door_shut_flash > 0.0:
+		_door_shut_flash = maxf(0.0, _door_shut_flash - dt)
+	if _hide_spot_fx != null:
+		_hide_spot_fx.queue_redraw()
+
+	var gs_hs := _get_game_state()
+	if gs_hs != null and bool(gs_hs.hide_seek_active) and int(gs_hs.hide_seek_phase) == 2 and player != null:
+		var hs := HideAndSeekController.get_or_create(get_tree())
+		if hs != null:
+			var spot_world := room_world.to_global(HIDE_SPOT_POS) if room_world != null else HIDE_SPOT_POS
+			var in_spot := (_hide_spot_area != null and _hide_spot_area.overlaps_body(player)) or player.global_position.distance_to(spot_world) <= HIDE_SPOT_RADIUS
+			var move_in := player._read_move_input()
+			var is_moving := move_in.length_squared() > 0.01 or player.velocity.length() > 4.0
+			hs.update_kitchen_hide_state(in_spot, is_moving, self, dt)
+
+
+func on_hide_seek_door_shut() -> void:
+	_door_shut_flash = 1.6
+	if _hide_spot_fx != null:
+		_hide_spot_fx.queue_redraw()
+
+
+func _draw_hide_spot_fx() -> void:
+	if _hide_spot_fx == null:
+		return
+	var gs := _get_game_state()
+	if _door_shut_flash > 0.0:
+		var a := clampf(_door_shut_flash / 1.6, 0.0, 1.0)
+		_hide_spot_fx.draw_rect(Rect2(46.0, 44.0, 44.0, 98.0), Color("#4a3123", 0.85 * a))
+		_hide_spot_fx.draw_rect(Rect2(46.0, 44.0, 44.0, 98.0), Color("#c2965c", a), false, 2.0)
+	if gs != null and bool(gs.hide_seek_active) and int(gs.hide_seek_phase) == 2:
+		var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.006)
+		_hide_spot_fx.draw_circle(HIDE_SPOT_POS, HIDE_SPOT_RADIUS * 0.72, Color(0.18, 0.14, 0.28, 0.25 + 0.12 * pulse))
+		_hide_spot_fx.draw_arc(HIDE_SPOT_POS, HIDE_SPOT_RADIUS * 0.72, 0.0, TAU, 28, Color(0.95, 0.85, 0.55, 0.55 + 0.35 * pulse), 1.6)
 
 
 func _exit_tree() -> void:
@@ -272,7 +381,7 @@ func _is_sink_fixed() -> bool:
 
 func _can_use_cloth() -> bool:
 	var gs := _get_game_state()
-	return gs != null and not bool(gs.cloth_pulled)
+	return gs != null and bool(gs.sink_fixed) and bool(gs.dreamcatcher_collected) and not bool(gs.cloth_pulled)
 
 
 func _is_revealed_paper_available() -> bool:
@@ -312,6 +421,30 @@ func _on_room_interact(data: Dictionary) -> void:
 			_open_revealed_paper()
 
 
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_6:
+		_skip_sink_puzzle()
+		get_viewport().set_input_as_handled()
+
+
+func _skip_sink_puzzle() -> void:
+	if _is_sink_fixed():
+		return
+	if _sink_modal != null and is_instance_valid(_sink_modal) and _sink_modal.puzzle != null:
+		_sink_modal.puzzle.call("_finish_current_stage", MiniaturePuzzle.Stage.POUR, MiniaturePuzzle.Stage.SEESAW)
+		return
+	_on_sink_puzzle_completed()
+	_on_sink_task_completed()
+	var sa := get_node_or_null("/root/StoryAudio")
+	if sa != null and sa.has_method("on_sink_fixed"):
+		sa.on_sink_fixed()
+	if _sink_fixed_pending:
+		_sink_fixed_pending = false
+		var gs := _get_game_state()
+		if gs != null:
+			gs.say("Girl", "That sealed it! A wet note slipped out from under the drain.")
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_E and not _modal_open:
 		if _get_room_interactable().is_empty() and not _is_sink_fixed() and _is_near(CLOTH_INTERACT_POS):
@@ -328,7 +461,7 @@ func _on_room_click_custom(room_local_pos: Vector2) -> bool:
 	var gs := _get_game_state()
 	var sink_rect := Rect2(SINK_SPRITE_POS - Vector2(30.0, 24.0), Vector2(60.0, 48.0))
 	var note_rect := Rect2(FRIDGE_NOTE_POS - Vector2(18.0, 15.0), Vector2(36.0, 30.0))
-	var cloth_rect := Rect2(CLOTH_POS - Vector2(20.0, 14.0), Vector2(40.0, 28.0))
+	var cloth_rect := Rect2(CLOTH_POS - Vector2(27.0, 11.0), Vector2(54.0, 22.0))
 	if cloth_rect.has_point(room_local_pos) and _is_revealed_paper_available():
 		if _is_near(CLOTH_INTERACT_POS):
 			_open_revealed_paper()
@@ -358,6 +491,11 @@ func _on_room_click_custom(room_local_pos: Vector2) -> bool:
 				_open_cloth_panel()
 			elif gs != null:
 				gs.say("Girl", "I should get closer to the counter.")
+		elif not bool(gs.dreamcatcher_collected):
+			if _is_near(CLOTH_INTERACT_POS) and gs != null:
+				gs.say("Girl", "Just an oily kitchen cloth. Nothing I need right now.")
+			elif gs != null:
+				gs.say("Girl", "I should get closer to the counter.")
 		return true
 	return false
 
@@ -376,11 +514,48 @@ func _on_inventory_item_clicked(game_state: Node) -> bool:
 
 
 func _open_sink_panel() -> void:
-	if _task_panel == null or _modal_open or _is_sink_fixed():
+	if _modal_open or _is_sink_fixed():
 		return
+	if _sink_modal != null and is_instance_valid(_sink_modal):
+		return
+	_sink_won_pending = false
 	_play_sfx("ui", "interact")
-	set_modal_open(true)
-	_task_panel.open_sink()
+	_sink_modal = MiniatureTaskModal.launch(
+		self,
+		MiniaturePuzzle.Stage.POUR,
+		Callable(self, "_on_sink_puzzle_completed"),
+		true,
+		1.2
+	)
+	if _sink_modal.lbl_caption != null:
+		_sink_modal.lbl_caption.text = "Plug both cracks, strike E to tilt or shoot the gate, and reach the exit to seal the sink!"
+	_sink_modal.task_closed.connect(_on_sink_modal_closed)
+
+
+func _on_sink_puzzle_completed() -> void:
+	_sink_won_pending = true
+	var gs := _get_game_state()
+	if gs != null:
+		gs.sink_leak_active = false
+		gs.sink_puzzle_solved = true
+
+
+func _on_sink_modal_closed() -> void:
+	_sink_modal = null
+	if not _sink_won_pending:
+		return
+	_sink_won_pending = false
+	_on_sink_task_completed()
+	_stop_loop_sfx("world", "water_gush")
+	_water_gush_playing = false
+	var sa := get_node_or_null("/root/StoryAudio")
+	if sa != null and sa.has_method("on_sink_fixed"):
+		sa.on_sink_fixed()
+	if _sink_fixed_pending:
+		_sink_fixed_pending = false
+		var gs := _get_game_state()
+		if gs != null:
+			gs.say("Girl", "That sealed it! A wet note slipped out from under the drain.")
 
 
 func _open_note_panel() -> void:
@@ -432,8 +607,14 @@ func _on_sink_task_completed() -> void:
 	if gs == null or bool(gs.sink_fixed):
 		return
 	gs.sink_fixed = true
+	gs.wet_note_found = true
+	gs.add_item("wet_note")
+	gs.set_held_item("wet_note")
 	gs.set_story_step(maxi(6, int(gs.story_step)))
-	gs.set_objective("Look around the kitchen for anything else.")
+	if not bool(gs.board_solved):
+		gs.set_objective("Find the picture wall in the bedroom.")
+	else:
+		gs.set_objective("Something is missing from the dreamcatcher. Search the house.")
 	_sink_fixed_pending = true
 	_puddle_dry_time = 0.0
 	_stop_loop_sfx("world", "sink_drip")
@@ -496,7 +677,7 @@ func _on_task_panel_closed() -> void:
 	_water_gush_playing = false
 	if _sink_fixed_pending:
 		_sink_fixed_pending = false
-		_pending_dialogue = "That's better. The kitchen feels quieter."
+		_pending_dialogue = "That's better. A wet note slipped out from under the drain."
 		_pending_speaker = "Girl"
 	if not _pending_dialogue.is_empty():
 		var gs := _get_game_state()

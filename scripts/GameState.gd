@@ -7,10 +7,13 @@ signal held_item_changed(item_id: String)
 signal objective_changed(text: String)
 signal dialogue_requested(speaker: String, line: String)
 signal warning_diary_closed
+signal chase_ready
 
 const ATTIC_LIT_HOLDER_TEX := "res://assets/items/torch_6.png"
+const TRIGGER_FLAG := "dreamcatcher_restored"
 const WARNING_CUTSCENE_OBJECTIVE := "Check the kitchen. Something is leaking."
 const RIDDLE_TEXT := "I hang above the bed where you sleep.\nI have no voice, but I answer a turn.\nToo dim, you squint. Too bright, you blink.\nFind the middle, and the world falls back into place."
+const WET_NOTE_TEXT := "Look behind the memories you pinned beside your bed.\nTwo frames, one truth.\nFind what changed, and see what was hiding."
 
 const ROOM_SCENES := {
 	"attic": "res://scenes/Attic.tscn",
@@ -32,9 +35,16 @@ var chit_collected: bool = false
 var lamp_puzzle_solved: bool = false
 var cart_placed: bool = false
 var cart_position: Vector2 = Vector2(390.0, 272.0)
+var box_collected: bool = false
+var sink_leak_active: bool = false
+var sink_puzzle_solved: bool = false
 var warning_read: bool = false
 var cutscene_warning_played: bool = false
 var sink_fixed: bool = false
+var wet_note_found: bool = false
+var board_solved: bool = false
+var dreamcatcher_collected: bool = false
+var board_found_diffs: Array[int] = []
 var cloth_pulled: bool = false
 var code_paper_found: bool = false
 var suitcase_code: String = "7392"
@@ -43,6 +53,15 @@ var tassel_collected: bool = false
 var moms_box_opened: bool = false
 var dreamcatcher_restored: bool = false
 var dreamcatcher_hung: bool = false
+var drawer_opened: bool = false
+var golden_key_collected: bool = false
+var hide_seek_started: bool = false
+var hide_seek_active: bool = false
+var hide_seek_phase: int = 0
+var hide_seek_done: bool = false
+var hide_seek_elapsed: float = 0.0
+var hide_seek_nudged: bool = false
+var hide_seek_triggered_events: Array[String] = []
 
 var inventory: Array[String] = []
 var held_item: String = ""

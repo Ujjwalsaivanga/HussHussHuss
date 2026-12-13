@@ -66,6 +66,16 @@ var _inv_tex_dream_full: Texture2D
 var _bag_panel: PanelContainer
 var _bag_items_box: VBoxContainer
 var _bag_combine_btn: Button
+var _inv_tex_dreamcatcher: Texture2D
+var _inv_tex_box: Texture2D
+var _inv_tex_key: Texture2D
+var _item_inspect_layer: CanvasLayer
+var _item_inspect_panel: PanelContainer
+var _item_inspect_draw: Control
+var _item_inspect_title: Label
+var _item_inspect_desc: Label
+var _item_inspect_kind: String = ""
+var _item_inspect_time: float = 0.0
 var _missing_assets: Array[String] = []
 var _gravity_tween: Tween
 var _shake_timer: float = 0.0
@@ -75,6 +85,11 @@ var _is_restoring: bool = false
 var _modal_open: bool = false
 var _flicker_sfx_timer: float = 180.0
 var _warning_cutscene_active: bool = false
+var _hide_seek_modulate: CanvasModulate
+var _base_light_energies: Dictionary = {}
+var _weird_clock_overlay: Node2D
+var _weird_clock_phase: int = 0
+var _weird_clock_time: float = 0.0
 
 @onready var room_world: Node2D = $RoomWorld
 @onready var player: Player = $Player
@@ -95,11 +110,175 @@ func _play_sfx(category: String, clip: String) -> void:
 func _ensure_music_started() -> void:
 	var am := get_node_or_null("/root/AudioManager")
 	if am != null and am.get("_current_music_state") == "stop":
+		var gs := _get_game_state()
+		if gs != null and int(gs.story_step) >= 5 and am.has_method("PlayMusic") and not bool(am.get("_tension_mode")):
+			am.PlayMusic("unsettling")
+			return
 		var sa := get_node_or_null("/root/StoryAudio")
 		if sa != null and sa.has_method("on_game_start"):
 			sa.on_game_start()
 		elif am.has_method("PlayMusic"):
 			am.PlayMusic("calm")
+
+
+func set_hide_seek_room_light(energy: float, active: bool) -> void:
+	var mod_target: CanvasModulate = _hide_seek_modulate
+	if mod_target == null and room_id == "attic":
+		mod_target = get_node_or_null("DarknessModulate") as CanvasModulate
+	if mod_target != null:
+		if not active:
+			if room_id != "attic":
+				mod_target.color = Color.WHITE
+		else:
+			if room_id == "attic":
+				var c := clampf(energy, 0.08, 1.0)
+				mod_target.color = Color(0.06 * c, 0.07 * c, 0.14 * c, 1.0)
+			else:
+				var e := clampf(energy, 0.08, 1.0)
+				mod_target.color = Color(e, e * 0.96, minf(1.0, e * 1.04), 1.0)
+
+	var lights: Array[Node] = []
+	_collect_point_lights(self, lights)
+	for n in lights:
+		var pl := n as PointLight2D
+		if pl == null:
+			continue
+		var lid := pl.get_instance_id()
+		if not _base_light_energies.has(lid):
+			_base_light_energies[lid] = pl.energy
+		var base_e: float = float(_base_light_energies[lid])
+		pl.energy = base_e * energy if active else base_e
+
+
+func _collect_point_lights(node: Node, out: Array[Node]) -> void:
+	if node is PointLight2D:
+		out.append(node)
+	for child in node.get_children():
+		_collect_point_lights(child, out)
+
+
+func play_weird_frames_fall() -> void:
+	if room_world == null:
+		return
+	var frame := Sprite2D.new()
+	frame.name = "WeirdFallingFrame"
+	frame.texture = Player._create_placeholder_tex(18, 14, Color("#6b4932"))
+	var start_pos := Vector2(210.0, 56.0) if room_id == "living" else (Vector2(170.0, 56.0) if room_id == "bedroom" else Vector2(260.0, 62.0))
+	frame.position = start_pos
+	frame.z_as_relative = false
+	frame.z_index = 14
+	room_world.add_child(frame)
+	var tw := create_tween()
+	tw.tween_property(frame, "rotation", deg_to_rad(14.0), 0.14)
+	tw.tween_property(frame, "position:y", 152.0, 0.28).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(frame, "position:y", 142.0, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(frame, "position:y", 152.0, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_interval(1.6)
+	tw.tween_property(frame, "modulate:a", 0.0, 0.4)
+	tw.tween_callback(frame.queue_free)
+
+
+func play_weird_cupboard_creak() -> void:
+	if room_world == null:
+		return
+	var candidates := ["Prop_cupboard_box", "Prop_drawer_cabinet", "Prop_drawer_unit", "Prop_dresser", "Prop_counter"]
+	var target_prop: Node2D = null
+	for cname in candidates:
+		target_prop = room_world.get_node_or_null(cname) as Node2D
+		if target_prop != null:
+			break
+	if target_prop == null:
+		return
+	var slit := ColorRect.new()
+	slit.position = Vector2(-10.0, -28.0)
+	slit.size = Vector2(2.0, 22.0)
+	slit.color = Color(0.05, 0.03, 0.06, 0.92)
+	target_prop.add_child(slit)
+	var tw := create_tween()
+	tw.tween_property(slit, "size:x", 9.0, 0.22)
+	tw.tween_interval(0.25)
+	tw.tween_property(slit, "size:x", 1.0, 0.18)
+	tw.tween_interval(0.18)
+	tw.tween_property(slit, "size:x", 7.0, 0.18)
+	tw.tween_property(slit, "size:x", 0.0, 0.15)
+	tw.tween_callback(slit.queue_free)
+
+
+func play_weird_chair_slide() -> void:
+	if room_world == null:
+		return
+	var chair := Sprite2D.new()
+	chair.name = "WeirdSlidingChair"
+	chair.texture = Player._create_placeholder_tex(20, 24, Color("#8a5c3c"))
+	var base_pos := Vector2(252.0, 226.0) if room_id == "living" else Vector2(226.0, 220.0)
+	chair.position = base_pos
+	chair.z_as_relative = false
+	chair.z_index = 220
+	room_world.add_child(chair)
+	var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(chair, "position:x", base_pos.x + 10.0, 0.48)
+	tw.tween_interval(1.4)
+	tw.tween_property(chair, "modulate:a", 0.0, 0.35)
+	tw.tween_callback(chair.queue_free)
+
+
+func play_weird_clock_reverse() -> void:
+	if room_world == null:
+		return
+	if _weird_clock_overlay != null and is_instance_valid(_weird_clock_overlay):
+		_weird_clock_overlay.queue_free()
+	_weird_clock_overlay = Node2D.new()
+	_weird_clock_overlay.name = "WeirdClockHands"
+	_weird_clock_overlay.position = Vector2(250.0, 56.0) if room_id == "living" else (Vector2(120.0, 58.0) if room_id == "kitchen" else Vector2(320.0, 56.0))
+	_weird_clock_overlay.z_as_relative = false
+	_weird_clock_overlay.z_index = 15
+	_weird_clock_phase = 1
+	_weird_clock_time = 0.0
+	_weird_clock_overlay.draw.connect(func() -> void:
+		if _weird_clock_overlay == null:
+			return
+		_weird_clock_overlay.draw_circle(Vector2.ZERO, 9.0, Color(0.95, 0.90, 0.80, 0.85))
+		_weird_clock_overlay.draw_arc(Vector2.ZERO, 9.0, 0.0, TAU, 20, Color("#4a3022"), 1.5)
+		var ang := 0.0
+		if _weird_clock_time < 0.8:
+			ang = floor(_weird_clock_time * 4.0) * 0.52
+		elif _weird_clock_time < 1.2:
+			ang = 1.56
+		else:
+			ang = 1.56 - (_weird_clock_time - 1.2) * 8.5
+		_weird_clock_overlay.draw_line(Vector2.ZERO, Vector2(cos(ang), sin(ang)) * 7.0, Color("#241510"), 1.6)
+	)
+	room_world.add_child(_weird_clock_overlay)
+	get_tree().create_timer(2.8).timeout.connect(func() -> void:
+		if is_instance_valid(_weird_clock_overlay):
+			_weird_clock_overlay.queue_free()
+			_weird_clock_overlay = null
+	)
+
+
+func play_weird_shelf_knock() -> void:
+	if room_world == null:
+		return
+	var mug := Sprite2D.new()
+	mug.name = "WeirdKnockedObject"
+	mug.texture = Player._create_placeholder_tex(8, 10, Color("#c96444"))
+	var spos := Vector2(394.0, 62.0) if room_id == "living" else (Vector2(204.0, 64.0) if room_id == "kitchen" else Vector2(346.0, 120.0))
+	mug.position = spos
+	mug.z_as_relative = false
+	mug.z_index = 16
+	room_world.add_child(mug)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(mug, "position", Vector2(spos.x + 14.0, 152.0), 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(mug, "rotation", deg_to_rad(105.0), 0.34)
+	tw.chain().tween_interval(1.2)
+	tw.tween_property(mug, "modulate:a", 0.0, 0.35)
+	tw.tween_callback(mug.queue_free)
+
+
+func trigger_camera_shake(duration: float = 0.28, amp: float = 4.0) -> void:
+	_shake_duration = maxf(duration, 0.05)
+	_shake_amp = maxf(amp, 0.0)
+	_shake_timer = _shake_duration
 
 
 func get_room_id() -> String:
@@ -188,7 +367,7 @@ func get_inventory_slot_screen_center() -> Vector2:
 	return _inv_slot_panel.position + _inv_slot_panel.size * 0.5
 
 
-func play_fly_to_inventory(from_screen_pos: Vector2, tex: Texture2D, start_scale: Vector2, on_arrived: Callable = Callable()) -> void:
+func play_fly_to_inventory(from_screen_pos: Vector2, tex: Texture2D, start_scale: Vector2, on_arrived: Callable = Callable(), end_scale: Vector2 = Vector2(0.16, 0.16)) -> void:
 	if _hud_layer == null or tex == null:
 		if on_arrived.is_valid():
 			on_arrived.call()
@@ -205,7 +384,7 @@ func play_fly_to_inventory(from_screen_pos: Vector2, tex: Texture2D, start_scale
 	var target_pos := get_inventory_slot_screen_center()
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(fly, "position", target_pos, 0.42)
-	tw.tween_property(fly, "scale", Vector2(0.16, 0.16), 0.42)
+	tw.tween_property(fly, "scale", end_scale, 0.42)
 	tw.finished.connect(func() -> void:
 		if is_instance_valid(fly):
 			fly.queue_free()
@@ -274,6 +453,17 @@ func _setup_room_common() -> void:
 		for m in cat.missing_assets:
 			if not _missing_assets.has(m):
 				_missing_assets.append(m)
+
+	if player != null and player.has_method("set_story_step_refresh"):
+		pass
+	if room_id != "attic":
+		_hide_seek_modulate = CanvasModulate.new()
+		_hide_seek_modulate.name = "HideSeekModulate"
+		_hide_seek_modulate.color = Color.WHITE
+		add_child(_hide_seek_modulate)
+	var hs := HideAndSeekController.get_or_create(get_tree())
+	if hs != null:
+		hs.call_deferred("on_room_entered", self)
 
 	_refresh_inventory_slot()
 	_update_y_sort()
@@ -511,6 +701,14 @@ func _build_minimal_hud() -> void:
 	_inv_tex_tassel = Player._load_tex("res://assets/items/tassel.png")
 	_inv_tex_dream_half = Player._load_tex("res://assets/bedroom/dreamcatcher.png")
 	_inv_tex_dream_full = Player._load_tex("res://assets/bedroom/dreamcatcher_detailed.png")
+	_inv_tex_dreamcatcher = _inv_tex_dream_half
+	if _inv_tex_dreamcatcher == null:
+		_inv_tex_dreamcatcher = Player._create_placeholder_tex(64, 120, Color("#c69f68"))
+	_inv_tex_box = Player._load_tex("res://assets/living/moms_box.png")
+	_inv_tex_key = Player._load_tex("res://assets/items/golden_key.png")
+	if _inv_tex_key == null:
+		_missing_assets.append("res://assets/items/golden_key.png")
+		_inv_tex_key = Player._create_placeholder_tex(32, 36, Color("#e8c15a"))
 
 	_room_label = Label.new()
 	_room_label.position = Vector2(8.0, 6.0)
@@ -649,6 +847,17 @@ func _on_objective_changed(text: String) -> void:
 
 
 func _on_held_item_changed_hud(_item_id: String) -> void:
+	if player != null and player.has_method("set_story_step_refresh"):
+		pass
+	if room_id != "attic":
+		_hide_seek_modulate = CanvasModulate.new()
+		_hide_seek_modulate.name = "HideSeekModulate"
+		_hide_seek_modulate.color = Color.WHITE
+		add_child(_hide_seek_modulate)
+	var hs := HideAndSeekController.get_or_create(get_tree())
+	if hs != null:
+		hs.call_deferred("on_room_entered", self)
+
 	_refresh_inventory_slot()
 
 
@@ -661,15 +870,31 @@ func _refresh_inventory_slot() -> void:
 		_inv_slot_tag.text = "Empty"
 		return
 	var held := String(gs.held_item)
-	if held == "dreamcatcher_restored" or (held.is_empty() and gs.has_item("dreamcatcher_restored")):
+	_inv_slot_panel.tooltip_text = ""
+	if held == "golden_key" or (held.is_empty() and gs.has_item("golden_key")):
+		_inv_slot_icon.texture = _inv_tex_key
+		_inv_slot_tag.text = "Key"
+		_inv_slot_panel.tooltip_text = "Golden Key\nIt opens the front door. (Click to inspect)"
+	elif held == "dreamcatcher_restored" or (held.is_empty() and gs.has_item("dreamcatcher_restored")):
 		_inv_slot_icon.texture = _inv_tex_dream_full
 		_inv_slot_tag.text = "Dream"
+		_inv_slot_panel.tooltip_text = "Mother's Dreamcatcher\nWhole again. (Click to inspect)"
 	elif held == "dreamcatcher_incomplete" or (held.is_empty() and gs.has_item("dreamcatcher_incomplete")):
 		_inv_slot_icon.texture = _inv_tex_dream_half
 		_inv_slot_tag.text = "Half"
+		_inv_slot_panel.tooltip_text = "Half Dreamcatcher"
 	elif held == "tassel" or (held.is_empty() and gs.has_item("tassel")):
 		_inv_slot_icon.texture = _inv_tex_tassel
 		_inv_slot_tag.text = "Tassel"
+		_inv_slot_panel.tooltip_text = "Crimson Tassel (Press B for Bag)"
+	elif held == "dreamcatcher_broken" or (held.is_empty() and gs.has_item("dreamcatcher_broken")):
+		_inv_slot_icon.texture = _inv_tex_dreamcatcher
+		_inv_slot_tag.text = "Catcher"
+		_inv_slot_panel.tooltip_text = "Mother's Dreamcatcher\nOne tassel is missing. (Click to inspect)"
+	elif held == "wet_note" or (held.is_empty() and gs.has_item("wet_note")):
+		_inv_slot_icon.texture = _inv_tex_paper
+		_inv_slot_tag.text = "WetNote"
+		_inv_slot_panel.tooltip_text = "Wet Note (Click to read)"
 	elif held == "code_paper" or (held.is_empty() and gs.has_item("code_paper")):
 		_inv_slot_icon.texture = _inv_tex_paper
 		_inv_slot_tag.text = "Code"
@@ -685,6 +910,9 @@ func _refresh_inventory_slot() -> void:
 	elif not bool(gs.lamp_puzzle_solved) and gs.has_item("chit_riddle"):
 		_inv_slot_icon.texture = _inv_tex_chit
 		_inv_slot_tag.text = "Riddle"
+	elif held == "moms_box" or (held.is_empty() and gs.has_item("moms_box")):
+		_inv_slot_icon.texture = _inv_tex_box
+		_inv_slot_tag.text = "Box"
 	elif held == "clean_broom" or gs.has_item("clean_broom"):
 		_inv_slot_icon.texture = _inv_tex_broom
 		_inv_slot_tag.text = "Broom"
@@ -696,12 +924,20 @@ func _refresh_inventory_slot() -> void:
 
 func _get_item_display_name(item_id: String) -> String:
 	match item_id:
+		"golden_key":
+			return "Golden Key"
 		"dreamcatcher_restored":
-			return "Whole Dreamcatcher"
+			return "Mother's Dreamcatcher"
+		"dreamcatcher_broken":
+			return "Mother's Dreamcatcher"
 		"dreamcatcher_incomplete":
 			return "Half Dreamcatcher"
 		"tassel":
 			return "Crimson Tassel"
+		"wet_note":
+			return "Wet Note"
+		"moms_box":
+			return "Mother's Box"
 		"code_paper":
 			return "Table Code (7392)"
 		"sink_note":
@@ -719,13 +955,17 @@ func _get_item_display_name(item_id: String) -> String:
 
 func _get_item_icon_tex(item_id: String) -> Texture2D:
 	match item_id:
+		"golden_key":
+			return _inv_tex_key
 		"dreamcatcher_restored":
 			return _inv_tex_dream_full
-		"dreamcatcher_incomplete":
+		"dreamcatcher_broken", "dreamcatcher_incomplete":
 			return _inv_tex_dream_half
 		"tassel":
 			return _inv_tex_tassel
-		"code_paper", "sink_note", "chit_riddle":
+		"moms_box":
+			return _inv_tex_box
+		"wet_note", "code_paper", "sink_note", "chit_riddle":
 			return _inv_tex_chit
 		"torch_lit":
 			return _inv_tex_4
@@ -765,7 +1005,8 @@ func _refresh_bag_panel() -> void:
 			btn.text = prefix + _get_item_display_name(item_id)
 			btn.pressed.connect(_on_bag_item_selected.bind(item_id))
 			_bag_items_box.add_child(btn)
-	_bag_combine_btn.visible = gs.has_item("dreamcatcher_incomplete") and gs.has_item("tassel")
+	var has_half_dc: bool = gs.has_item("dreamcatcher_broken") or gs.has_item("dreamcatcher_incomplete")
+	_bag_combine_btn.visible = has_half_dc and gs.has_item("tassel")
 
 
 func _toggle_bag_panel() -> void:
@@ -794,9 +1035,13 @@ func _on_bag_combine_pressed() -> void:
 func _combine_dreamcatcher(gs: Node) -> bool:
 	if gs == null:
 		return false
-	if not (gs.has_item("dreamcatcher_incomplete") and gs.has_item("tassel")):
+	var has_half_dc: bool = gs.has_item("dreamcatcher_broken") or gs.has_item("dreamcatcher_incomplete")
+	if not (has_half_dc and gs.has_item("tassel")):
 		return false
-	gs.remove_item("dreamcatcher_incomplete")
+	if gs.has_item("dreamcatcher_broken"):
+		gs.remove_item("dreamcatcher_broken")
+	if gs.has_item("dreamcatcher_incomplete"):
+		gs.remove_item("dreamcatcher_incomplete")
 	gs.remove_item("tassel")
 	gs.dreamcatcher_restored = true
 	gs.add_item("dreamcatcher_restored")
@@ -809,14 +1054,47 @@ func _combine_dreamcatcher(gs: Node) -> bool:
 	return true
 
 
+func _cycle_inventory_held(gs: Node) -> void:
+	if gs == null or gs.inventory.is_empty():
+		return
+	var cur := String(gs.held_item)
+	var idx: int = int(gs.inventory.find(cur))
+	var next_idx: int = (idx + 1) % gs.inventory.size()
+	gs.set_held_item(String(gs.inventory[next_idx]))
+	_play_sfx("ui", "interact")
+
+
 func _on_inventory_slot_gui_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton):
 		return
 	var mouse_event := event as InputEventMouseButton
-	if not mouse_event.pressed or mouse_event.button_index != MOUSE_BUTTON_LEFT:
+	if not mouse_event.pressed:
 		return
 	var gs := _get_game_state()
 	if gs == null:
+		return
+	if mouse_event.button_index == MOUSE_BUTTON_RIGHT:
+		_cycle_inventory_held(gs)
+		_inv_slot_panel.accept_event()
+		return
+	if mouse_event.button_index != MOUSE_BUTTON_LEFT:
+		return
+	var held := String(gs.held_item)
+	if held == "golden_key" or (held.is_empty() and gs.has_item("golden_key")):
+		_open_item_inspect_modal("golden_key")
+		_inv_slot_panel.accept_event()
+		return
+	if held == "dreamcatcher_restored" or (held.is_empty() and gs.has_item("dreamcatcher_restored")):
+		_open_item_inspect_modal("dreamcatcher_restored")
+		_inv_slot_panel.accept_event()
+		return
+	if held == "dreamcatcher_broken" or (held.is_empty() and gs.has_item("dreamcatcher_broken")):
+		_open_item_inspect_modal("dreamcatcher")
+		_inv_slot_panel.accept_event()
+		return
+	if held == "wet_note" or (held.is_empty() and gs.has_item("wet_note")):
+		_open_item_inspect_modal("wet_note")
+		_inv_slot_panel.accept_event()
 		return
 	if _on_inventory_item_clicked(gs):
 		_inv_slot_panel.accept_event()
@@ -830,6 +1108,177 @@ func _on_inventory_slot_gui_input(event: InputEvent) -> void:
 	_inv_slot_panel.accept_event()
 	_play_sfx("ui", "interact")
 	_show_dialogue("Chit Riddle", String(gs.get("RIDDLE_TEXT")))
+
+
+func _open_item_inspect_modal(kind: String) -> void:
+	if _modal_open:
+		return
+	if _item_inspect_layer == null:
+		_build_item_inspect_modal()
+	_item_inspect_kind = kind
+	_item_inspect_time = 0.0
+	if kind == "golden_key":
+		_item_inspect_title.text = "Golden Key"
+		_item_inspect_desc.text = "It opens the front door."
+	elif kind == "dreamcatcher_restored":
+		_item_inspect_title.text = "Mother's Dreamcatcher"
+		_item_inspect_desc.text = "Whole again."
+	elif kind == "dreamcatcher":
+		_item_inspect_title.text = "Mother's Dreamcatcher"
+		_item_inspect_desc.text = "One tassel is missing. Notice the frayed loose string on the right side."
+	else:
+		var gs := _get_game_state()
+		_item_inspect_title.text = "Wet Note"
+		_item_inspect_desc.text = String(gs.get("WET_NOTE_TEXT")) if gs != null else ""
+	_item_inspect_draw.queue_redraw()
+	_item_inspect_layer.visible = true
+	_item_inspect_panel.scale = Vector2(0.86, 0.86)
+	_item_inspect_panel.modulate.a = 0.0
+	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_item_inspect_panel, "scale", Vector2.ONE, 0.25)
+	tw.tween_property(_item_inspect_panel, "modulate:a", 1.0, 0.2).set_trans(Tween.TRANS_SINE)
+	set_modal_open(true)
+	_play_sfx("ui", "interact")
+
+
+func _close_item_inspect_modal() -> void:
+	if _item_inspect_layer == null or not _item_inspect_layer.visible:
+		return
+	_item_inspect_layer.visible = false
+	_item_inspect_kind = ""
+	set_modal_open(false)
+
+
+func _build_item_inspect_modal() -> void:
+	_item_inspect_layer = CanvasLayer.new()
+	_item_inspect_layer.name = "ItemInspectModal"
+	_item_inspect_layer.layer = 22
+	_item_inspect_layer.visible = false
+	add_child(_item_inspect_layer)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.02, 0.02, 0.04, 0.72)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_item_inspect_layer.add_child(dim)
+
+	_item_inspect_panel = PanelContainer.new()
+	_item_inspect_panel.position = Vector2(150.0, 32.0)
+	_item_inspect_panel.size = Vector2(340.0, 296.0)
+	_item_inspect_panel.pivot_offset = _item_inspect_panel.size * 0.5
+	_item_inspect_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var frame := StyleBoxFlat.new()
+	frame.bg_color = Color("#17151f")
+	frame.border_color = Color("#8c7355")
+	frame.set_border_width_all(2)
+	frame.set_corner_radius_all(10)
+	frame.set_content_margin_all(10)
+	_item_inspect_panel.add_theme_stylebox_override("panel", frame)
+	_item_inspect_layer.add_child(_item_inspect_panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 6)
+	_item_inspect_panel.add_child(vbox)
+
+	var header := HBoxContainer.new()
+	vbox.add_child(header)
+
+	_item_inspect_title = Label.new()
+	_item_inspect_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_item_inspect_title.add_theme_font_size_override("font_size", 14)
+	_item_inspect_title.add_theme_color_override("font_color", Color("#f2d9a0"))
+	header.add_child(_item_inspect_title)
+
+	var close_btn := Button.new()
+	close_btn.text = "X"
+	close_btn.custom_minimum_size = Vector2(28.0, 24.0)
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.pressed.connect(_close_item_inspect_modal)
+	header.add_child(close_btn)
+
+	_item_inspect_draw = Control.new()
+	_item_inspect_draw.custom_minimum_size = Vector2(316.0, 196.0)
+	_item_inspect_draw.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_item_inspect_draw.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_item_inspect_draw.draw.connect(_draw_item_inspect)
+	vbox.add_child(_item_inspect_draw)
+
+	_item_inspect_desc = Label.new()
+	_item_inspect_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_item_inspect_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_item_inspect_desc.add_theme_font_size_override("font_size", 10)
+	_item_inspect_desc.add_theme_color_override("font_color", Color("#e5dccb"))
+	vbox.add_child(_item_inspect_desc)
+
+
+func _draw_item_inspect() -> void:
+	if _item_inspect_draw == null:
+		return
+	var sz := _item_inspect_draw.size
+	if _item_inspect_kind == "golden_key":
+		if _inv_tex_key == null:
+			return
+		var target_h := 132.0
+		var aspect := float(_inv_tex_key.get_width()) / maxf(1.0, float(_inv_tex_key.get_height()))
+		var k_sz := Vector2(target_h * aspect, target_h)
+		var rect := Rect2(Vector2((sz.x - k_sz.x) * 0.5, (sz.y - k_sz.y) * 0.5), k_sz)
+		var glow_pulse := 0.5 + 0.5 * sin(_item_inspect_time * 3.4)
+		_item_inspect_draw.draw_circle(rect.get_center(), 58.0, Color(1.0, 0.85, 0.35, 0.10 + 0.08 * glow_pulse))
+		_item_inspect_draw.draw_texture_rect(_inv_tex_key, rect, false)
+		var glint_cycle := fmod(_item_inspect_time, 2.0)
+		if glint_cycle < 0.35:
+			var g_alpha := sin((glint_cycle / 0.35) * PI)
+			var g_pos := rect.position + Vector2(k_sz.x * 0.62, k_sz.y * 0.34)
+			var arm := 11.0 * g_alpha
+			_item_inspect_draw.draw_line(g_pos - Vector2(arm, 0.0), g_pos + Vector2(arm, 0.0), Color(1.0, 0.98, 0.82, g_alpha), 2.0)
+			_item_inspect_draw.draw_line(g_pos - Vector2(0.0, arm), g_pos + Vector2(0.0, arm), Color(1.0, 0.98, 0.82, g_alpha), 2.0)
+	elif _item_inspect_kind == "dreamcatcher_restored":
+		var tex_full := _inv_tex_dream_full if _inv_tex_dream_full != null else _inv_tex_dreamcatcher
+		if tex_full == null:
+			return
+		var target_h := 184.0
+		var aspect := float(tex_full.get_width()) / maxf(1.0, float(tex_full.get_height()))
+		var dc_sz := Vector2(target_h * aspect, target_h)
+		var rect := Rect2(Vector2((sz.x - dc_sz.x) * 0.5, (sz.y - dc_sz.y) * 0.5), dc_sz)
+		var pulse := 0.5 + 0.5 * sin(_item_inspect_time * 3.0)
+		_item_inspect_draw.draw_circle(rect.get_center(), 72.0, Color(1.0, 0.82, 0.45, 0.08 + 0.06 * pulse))
+		_item_inspect_draw.draw_texture_rect(tex_full, rect, false)
+	elif _item_inspect_kind == "dreamcatcher":
+		if _inv_tex_dreamcatcher == null:
+			return
+		var target_h := 184.0
+		var aspect := float(_inv_tex_dreamcatcher.get_width()) / maxf(1.0, float(_inv_tex_dreamcatcher.get_height()))
+		var dc_sz := Vector2(target_h * aspect, target_h)
+		var rect := Rect2(Vector2((sz.x - dc_sz.x) * 0.5, (sz.y - dc_sz.y) * 0.5), dc_sz)
+		_item_inspect_draw.draw_texture_rect(_inv_tex_dreamcatcher, rect, false)
+
+		# Callout highlight on frayed loose string on the right side where the tassel is missing
+		var frayed_pt := rect.position + Vector2(dc_sz.x * 0.74, dc_sz.y * 0.59)
+		var pulse := 0.55 + 0.45 * sin(_item_inspect_time * 5.0)
+		_item_inspect_draw.draw_circle(frayed_pt, 16.0, Color(1.0, 0.72, 0.30, 0.16 * pulse))
+		_item_inspect_draw.draw_arc(frayed_pt, 16.0, 0.0, TAU, 24, Color(1.0, 0.80, 0.35, 0.85 * pulse), 1.8)
+		var font := ThemeDB.fallback_font
+		if font != null:
+			var label_pos := frayed_pt + Vector2(22.0, 4.0)
+			_item_inspect_draw.draw_line(frayed_pt + Vector2(14.0, 0.0), label_pos - Vector2(3.0, 2.0), Color("#f2d085"), 1.3)
+			_item_inspect_draw.draw_string(font, label_pos, "Missing tassel", HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#f7dda0"))
+	elif _item_inspect_kind == "wet_note":
+		var paper_rect := Rect2(Vector2(24.0, 14.0), sz - Vector2(48.0, 28.0))
+		_item_inspect_draw.draw_rect(Rect2(paper_rect.position + Vector2(3.0, 4.0), paper_rect.size), Color(0.0, 0.0, 0.0, 0.35))
+		_item_inspect_draw.draw_rect(paper_rect, Color("#d4ccb8"))
+		_item_inspect_draw.draw_rect(paper_rect, Color("#6b5c48"), false, 2.0)
+		# Soft water stain ring
+		_item_inspect_draw.draw_circle(paper_rect.end - Vector2(34.0, 28.0), 22.0, Color(0.45, 0.60, 0.74, 0.20))
+		_item_inspect_draw.draw_arc(paper_rect.end - Vector2(34.0, 28.0), 22.0, 0.0, TAU, 24, Color(0.38, 0.52, 0.66, 0.35), 1.2)
+		var font := ThemeDB.fallback_font
+		var gs := _get_game_state()
+		var txt := String(gs.get("WET_NOTE_TEXT")) if gs != null else ""
+		if font != null and not txt.is_empty():
+			var lines := txt.split("\n")
+			var y := paper_rect.position.y + 44.0
+			for line_txt in lines:
+				_item_inspect_draw.draw_string(font, Vector2(paper_rect.position.x + 16.0, y), line_txt, HORIZONTAL_ALIGNMENT_LEFT, paper_rect.size.x - 32.0, 10, Color("#243040"))
+				y += 28.0
 
 
 func _show_dialogue(speaker: String, line: String) -> void:
@@ -858,13 +1307,27 @@ func _update_y_sort() -> void:
 func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
 	_inv_anim_time += dt
+	if _weird_clock_overlay != null and is_instance_valid(_weird_clock_overlay):
+		_weird_clock_time += dt
+		_weird_clock_overlay.queue_redraw()
+	if _item_inspect_layer != null and _item_inspect_layer.visible and _item_inspect_draw != null:
+		_item_inspect_time += dt
+		if _item_inspect_kind in ["dreamcatcher", "dreamcatcher_restored", "golden_key"]:
+			_item_inspect_draw.queue_redraw()
 	_update_room_label()
 	_update_y_sort()
 
 	var gs := _get_game_state()
-	if gs != null and (String(gs.held_item) == "torch_lit" or (String(gs.held_item).is_empty() and gs.has_item("torch_lit"))) and _inv_slot_icon != null:
-		var idx := int(floor(_inv_anim_time * 8.0)) % 2
-		_inv_slot_icon.texture = _inv_tex_4 if idx == 0 else _inv_tex_5
+	if gs != null and _inv_slot_icon != null:
+		if String(gs.held_item) == "torch_lit" or (String(gs.held_item).is_empty() and gs.has_item("torch_lit")):
+			var idx := int(floor(_inv_anim_time * 8.0)) % 2
+			_inv_slot_icon.texture = _inv_tex_4 if idx == 0 else _inv_tex_5
+			_inv_slot_icon.modulate = Color.WHITE
+		elif String(gs.held_item) == "golden_key" or (String(gs.held_item).is_empty() and gs.has_item("golden_key")):
+			var glint := 0.88 + 0.14 * maxf(0.0, sin(_inv_anim_time * 3.2))
+			_inv_slot_icon.modulate = Color(1.0, 0.96, 0.82, 1.0) * glint
+		else:
+			_inv_slot_icon.modulate = Color.WHITE
 
 	if gs != null and bool(gs.lamp_puzzle_solved) and _speaker_label != null and _speaker_label.text == "Chit Riddle":
 		_dialogue_panel.visible = false
@@ -912,6 +1375,11 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if _item_inspect_layer != null and _item_inspect_layer.visible:
+		if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_ESCAPE or event.keycode == KEY_ENTER):
+			_close_item_inspect_modal()
+			get_viewport().set_input_as_handled()
+		return
 	var debug_cutscene_key: bool = event is InputEventKey and (event as InputEventKey).keycode == KEY_V
 	if _modal_open and not debug_cutscene_key:
 		return
@@ -963,6 +1431,137 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif event.keycode == KEY_4 and gs != null:
 			_play_sfx("ui", "interact")
 			gs.change_room("kitchen", "")
+		elif event.keycode == KEY_5 and gs != null:
+			_play_sfx("ui", "interact")
+			gs.set_story_step(maxi(5, int(gs.story_step)))
+			gs.sink_leak_active = true
+			if room_id == "kitchen" and has_method("_jump_to_kitchen_sink"):
+				call("_jump_to_kitchen_sink")
+			else:
+				gs.change_room("kitchen", "at_sink")
+		elif event.keycode == KEY_7 and gs != null:
+			_play_sfx("ui", "interact")
+			gs.lamp_puzzle_solved = true
+			gs.sink_fixed = true
+			gs.sink_puzzle_solved = true
+			gs.sink_leak_active = false
+			gs.wet_note_found = true
+			gs.add_item("wet_note")
+			gs.set_story_step(maxi(6, int(gs.story_step)))
+			gs.set_objective("Find the picture wall in the bedroom.")
+			if room_id == "bedroom" and has_method("_jump_to_notice_board"):
+				call("_jump_to_notice_board")
+			else:
+				gs.change_room("bedroom", "at_board")
+		elif event.keycode == KEY_8 and gs != null:
+			_play_sfx("ui", "interact")
+			gs.lamp_puzzle_solved = true
+			gs.sink_fixed = true
+			gs.sink_puzzle_solved = true
+			gs.sink_leak_active = false
+			gs.wet_note_found = true
+			gs.board_solved = true
+			gs.dreamcatcher_collected = true
+			gs.add_item("dreamcatcher_broken")
+			gs.set_held_item("dreamcatcher_broken")
+			gs.set_story_step(maxi(7, int(gs.story_step)))
+			gs.set_objective("Something is missing from the dreamcatcher. Search the house.")
+			if room_id == "kitchen" and has_method("_jump_to_kitchen_cloth"):
+				call("_jump_to_kitchen_cloth")
+			else:
+				gs.change_room("kitchen", "at_cloth")
+		elif event.keycode == KEY_9 and gs != null:
+			_play_sfx("ui", "interact")
+			gs.lamp_puzzle_solved = true
+			gs.sink_fixed = true
+			gs.sink_puzzle_solved = true
+			gs.sink_leak_active = false
+			gs.wet_note_found = true
+			gs.board_solved = true
+			gs.dreamcatcher_collected = true
+			gs.cloth_pulled = true
+			gs.code_paper_found = true
+			gs.add_item("dreamcatcher_broken")
+			gs.add_item("code_paper")
+			gs.set_held_item("code_paper")
+			gs.set_story_step(maxi(8, int(gs.story_step)))
+			gs.set_objective("Open the suitcase in the bedroom.")
+			if room_id == "bedroom" and has_method("_jump_to_suitcase"):
+				call("_jump_to_suitcase")
+			else:
+				gs.change_room("bedroom", "at_suitcase")
+		elif event.keycode == KEY_0 and gs != null:
+			_play_sfx("ui", "interact")
+			gs.lamp_puzzle_solved = true
+			gs.box_collected = false
+			gs.cart_placed = true
+			gs.set_story_step(maxi(4, int(gs.story_step)))
+			if room_id == "living" and has_method("_jump_to_cupboard_box"):
+				call("_jump_to_cupboard_box")
+			else:
+				gs.change_room("living", "at_box")
+		elif event.keycode == KEY_M and gs != null:
+			_play_sfx("ui", "interact")
+			gs.lamp_puzzle_solved = true
+			gs.sink_fixed = true
+			gs.sink_puzzle_solved = true
+			gs.sink_leak_active = false
+			gs.wet_note_found = true
+			gs.board_solved = true
+			gs.dreamcatcher_collected = true
+			gs.cloth_pulled = true
+			gs.code_paper_found = true
+			gs.suitcase_unlocked = true
+			gs.tassel_collected = true
+			gs.dreamcatcher_restored = false
+			gs.dreamcatcher_hung = false
+			gs.remove_item("dreamcatcher_restored")
+			gs.add_item("dreamcatcher_broken")
+			gs.add_item("tassel")
+			gs.set_held_item("tassel")
+			gs.set_story_step(maxi(8, int(gs.story_step)))
+			gs.set_objective("Open Bag [B] and join the Tassel with Mom's Dreamcatcher!")
+			if room_id == "bedroom" and has_method("_jump_to_dreamcatcher_merge"):
+				call("_jump_to_dreamcatcher_merge")
+			else:
+				gs.change_room("bedroom", "at_merge")
+		elif event.keycode == KEY_K:
+			var hs := HideAndSeekController.get_or_create(get_tree())
+			if hs != null and hs.start_sequence(true):
+				return
+		elif event.keycode == KEY_J and gs != null:
+			_play_sfx("ui", "interact")
+			var hs := HideAndSeekController.get_or_create(get_tree())
+			if hs != null:
+				hs.force_done_for_debug()
+			gs.lamp_puzzle_solved = true
+			gs.sink_fixed = true
+			gs.sink_puzzle_solved = true
+			gs.sink_leak_active = false
+			gs.wet_note_found = true
+			gs.board_solved = true
+			gs.dreamcatcher_collected = true
+			gs.cloth_pulled = true
+			gs.code_paper_found = true
+			gs.suitcase_unlocked = true
+			gs.tassel_collected = true
+			gs.dreamcatcher_restored = true
+			gs.dreamcatcher_hung = false
+			gs.drawer_opened = false
+			gs.golden_key_collected = false
+			gs.hide_seek_started = true
+			gs.hide_seek_active = false
+			gs.hide_seek_phase = 0
+			gs.hide_seek_done = true
+			gs.remove_item("dreamcatcher_broken")
+			gs.remove_item("dreamcatcher_incomplete")
+			gs.remove_item("tassel")
+			gs.remove_item("golden_key")
+			gs.add_item("dreamcatcher_restored")
+			gs.set_held_item("dreamcatcher_restored")
+			gs.set_story_step(maxi(10, int(gs.story_step)))
+			gs.change_room("bedroom", "after_hide_seek")
+			return
 	elif event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		_handle_room_click(get_room_mouse_pos())
 

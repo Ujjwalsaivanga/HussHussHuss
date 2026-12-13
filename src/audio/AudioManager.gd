@@ -16,11 +16,47 @@ const MUTED_DB: float = -80.0
 const TENSION_MUSIC_PATH: String = "res://assets/audio/tension_music.ogg"
 const TENSION_TASK_SFX: Array[String] = [
 	"sink_drip",
+	"sink_leak",
+	"sink_fixed",
 	"water_gush",
 	"valve_turn",
 	"valve_lock",
 	"cloth_rustle",
 	"paper_rustle",
+	"marker_scribble",
+	"diff_found",
+	"wrong_mark",
+	"board_complete",
+	"paper_slide",
+	"item_reveal",
+	"evil_laugh",
+	"mother_whisper",
+	"light_buzz",
+	"electrical_crackle",
+	"house_rumble",
+	"cat_hiss",
+	"footsteps_far",
+	"door_slam_far",
+	"door_close",
+	"door_lock",
+	"heartbeat",
+	"footsteps_close",
+	"knock_1",
+	"knock_2",
+	"knock_3",
+	"frame_drop",
+	"creak",
+	"chair_slide",
+	"clock_tick",
+	"item_drop",
+	"whisper",
+	"item_hang",
+	"dreamcatcher_chime",
+	"drawer_unlock",
+	"drawer_slide",
+	"key_pickup",
+	"inventory_add",
+	"key_clang",
 ]
 const TENSION_TASK_SFX_DB: float = -14.0
 
@@ -286,7 +322,7 @@ func PlaySFX(category: String, clip: String) -> void:
 	if not CATEGORY_TO_BUS.has(key):
 		push_warning("audio: unknown SFX category '%s'" % category)
 		return
-	var task_sfx_allowed := _tension_mode and key == "world" and clip in TENSION_TASK_SFX
+	var task_sfx_allowed := _tension_mode and key in ["world", "story"] and clip in TENSION_TASK_SFX
 	if _warning_cutscene_active or (_tension_mode and key not in ["ui", "footsteps"] and not task_sfx_allowed):
 		return
 
@@ -294,7 +330,7 @@ func PlaySFX(category: String, clip: String) -> void:
 	var stream: AudioStream = _load_stream(path)
 	if stream == null:
 		return
-	if task_sfx_allowed:
+	if task_sfx_allowed and key == "world":
 		_set_bus_db("SFX/World", TENSION_TASK_SFX_DB)
 
 	var new_priority: int = CATEGORY_PRIORITY[key]
@@ -319,6 +355,62 @@ func PlaySFX(category: String, clip: String) -> void:
 	# TEMP TEST LOG — remove in CP6
 	print("[AudioManager] PlaySFX(%s,%s) → %s" % [category, clip, path])
 	player.play()
+
+
+## Plays a named SFX slot if a matching .wav/.ogg file exists across sfx or voice; silent when missing.
+func PlayNamedSFX(slot: String, preferred_category: String = "ui", vol_offset_db: float = 0.0) -> bool:
+	var clip := slot.strip_edges().to_lower()
+	if clip.is_empty():
+		return false
+	var categories: Array[String] = [preferred_category.to_lower()]
+	for fallback_cat in ["ui", "world", "story", "footsteps"]:
+		if not categories.has(fallback_cat):
+			categories.append(fallback_cat)
+	for cat in categories:
+		if not CATEGORY_TO_BUS.has(cat):
+			continue
+		for ext in ["wav", "ogg"]:
+			var path := "res://assets/audio/sfx/%s/%s.%s" % [cat, clip, ext]
+			if ResourceLoader.exists(path):
+				PlaySFX(cat, clip)
+				if not is_zero_approx(vol_offset_db):
+					for entry in Pool:
+						var p: AudioStreamPlayer = entry["player"]
+						if p != null and p.playing and p.stream != null and p.stream.resource_path == path:
+							p.volume_db = vol_offset_db
+				return true
+	return false
+
+
+func PlayNamedSFXFadeOut(slot: String, preferred_category: String = "story", fade_sec: float = 1.1, peak_db: float = 0.0) -> bool:
+	if not PlayNamedSFX(slot, preferred_category, peak_db):
+		return false
+	var clip := slot.strip_edges().to_lower()
+	for entry in Pool:
+		var p: AudioStreamPlayer = entry["player"]
+		if p != null and p.playing and p.stream != null and clip in p.stream.resource_path.to_lower():
+			var tw := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+			tw.tween_property(p, "volume_db", -42.0, maxf(0.2, fade_sec))
+			tw.finished.connect(func() -> void:
+				if is_instance_valid(p):
+					p.stop()
+					p.volume_db = 0.0
+			)
+			break
+	return true
+
+
+## Smoothly ducks active music player to a linear ratio (e.g. 0.30 = 30%, 0.60 = 60%, 1.0 = full).
+func SetMusicLinearDuck(ratio: float, fade_sec: float = 0.4) -> void:
+	if _music_player == null:
+		return
+	_kill_music_tween()
+	var target_db := MUSIC_VOLUME_DB + linear_to_db(clampf(ratio, 0.05, 1.0))
+	if fade_sec <= 0.01:
+		_music_player.volume_db = target_db
+		return
+	_music_tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_music_tween.tween_property(_music_player, "volume_db", target_db, fade_sec)
 
 
 func PlayLoopSFX(category: String, clip: String, volume_db: float = 0.0) -> bool:

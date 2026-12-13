@@ -16,6 +16,9 @@ var _path: Array[Vector2] = []
 var _hop_time: float = 0.0
 var _facing: int = -1
 var _base_sprite_y: float = -15.0
+var _hiss_timer: float = 0.0
+var _hide_still: bool = false
+var _watch_door_x: float = 68.0
 
 @onready var sprite: Sprite2D = $Sprite2D
 @onready var shadow_sprite: Sprite2D = $Shadow
@@ -35,10 +38,37 @@ func reset_trail() -> void:
 	_path.clear()
 
 
+func play_spook_hiss() -> void:
+	_hiss_timer = 0.68
+
+
+func set_hide_still(active: bool, door_world_pos: Vector2 = Vector2.ZERO) -> void:
+	_hide_still = active
+	_watch_door_x = door_world_pos.x
+	if active and target != null:
+		_path.clear()
+		_hop_time = 0.0
+
+
 func _process(delta: float) -> void:
 	if target == null:
 		return
 	var dt := minf(delta, 0.05)
+	if _hiss_timer > 0.0:
+		_hiss_timer = maxf(0.0, _hiss_timer - dt)
+		var puff := _hiss_timer / 0.68
+		sprite.scale = Vector2(1.0 + 0.24 * puff, 1.0 + 0.16 * puff)
+		sprite.rotation = sin(_hiss_timer * 28.0) * 0.08 * puff
+	else:
+		sprite.scale = Vector2.ONE
+		sprite.rotation = 0.0
+
+	if _hide_still:
+		_hop_time = 0.0
+		_facing = 1 if _watch_door_x > global_position.x else -1
+		sprite.flip_h = _facing > 0
+		sprite.position.y = _base_sprite_y
+		return
 	var girl_pos := target.global_position
 	if _path.is_empty() or girl_pos.distance_to(_path[-1]) >= 6.0:
 		_path.append(girl_pos)
