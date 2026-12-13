@@ -294,13 +294,7 @@ func _process(delta: float) -> void:
 	elif _phase == Phase.ACTIVE and _return_tween == null:
 		torch_node.rotation = lerpf(torch_node.rotation, 0.0, minf(1.0, dt * 10.0))
 
-	# Periodic fireplace crackle while zoom panel is open
-	_crackle_timer -= dt
-	if _crackle_timer <= 0.0:
-		_crackle_timer = 1.9
-		var am_c := get_node_or_null("/root/AudioManager")
-		if am_c != null and am_c.has_method("PlaySFX"):
-			am_c.PlaySFX("world", "fire_crackle")
+	# Continuous fireplace loop already runs in LivingRoom; no extra crackle timer needed here.
 
 	# Check flame-zone overlap while active
 	if _phase == Phase.ACTIVE:

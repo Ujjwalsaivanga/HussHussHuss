@@ -344,7 +344,7 @@ func PlayMusic(state: String) -> void:
 	_music_tween.tween_property(_music_player, "volume_db", MUSIC_VOLUME_DB, CROSSFADE_HALF_SEC)
 
 
-func PlaySFX(category: String, clip: String) -> void:
+func PlaySFX(category: String, clip: String, vol_offset_db: float = 0.0) -> void:
 	var key: String = category.to_lower()
 	if not CATEGORY_TO_BUS.has(key):
 		push_warning("audio: unknown SFX category '%s'" % category)
@@ -357,6 +357,11 @@ func PlaySFX(category: String, clip: String) -> void:
 	var stream: AudioStream = _load_stream(path)
 	if stream == null:
 		return
+	if stream is AudioStreamWAV and (stream as AudioStreamWAV).loop_mode != AudioStreamWAV.LOOP_DISABLED:
+		var one_shot_wav := stream.duplicate() as AudioStreamWAV
+		if one_shot_wav != null:
+			one_shot_wav.loop_mode = AudioStreamWAV.LOOP_DISABLED
+			stream = one_shot_wav
 	if task_sfx_allowed and key == "world":
 		_set_bus_db("SFX/World", TENSION_TASK_SFX_DB)
 
@@ -374,11 +379,11 @@ func PlaySFX(category: String, clip: String) -> void:
 	player.stream = stream
 	player.pitch_scale = randf_range(0.93, 1.04) if key == "footsteps" else 1.0
 	if clip == "fire_crackle":
-		player.volume_db = -2.5
+		player.volume_db = -10.0 + vol_offset_db
 	elif clip == "fire_lit":
-		player.volume_db = 0.0
+		player.volume_db = vol_offset_db
 	else:
-		player.volume_db = 0.0
+		player.volume_db = vol_offset_db
 	# TEMP TEST LOG — remove in CP6
 	print("[AudioManager] PlaySFX(%s,%s) → %s" % [category, clip, path])
 	player.play()
@@ -405,8 +410,13 @@ func PlayNamedSFX(slot: String, preferred_category: String = "ui", vol_offset_db
 				if stream == null:
 					continue
 				if is_equal_approx(pitch_override, 1.0) and cat != "voice":
-					PlaySFX(cat, clip)
+					PlaySFX(cat, clip, vol_offset_db)
 				else:
+					if stream is AudioStreamWAV and (stream as AudioStreamWAV).loop_mode != AudioStreamWAV.LOOP_DISABLED:
+						var one_shot := stream.duplicate() as AudioStreamWAV
+						if one_shot != null:
+							one_shot.loop_mode = AudioStreamWAV.LOOP_DISABLED
+							stream = one_shot
 					var prio: int = PRIORITY_VOICE if cat == "voice" else int(CATEGORY_PRIORITY.get(cat, PRIORITY_STORY))
 					var entry := _steal_or_play(prio, clip)
 					if not entry.is_empty():
@@ -420,11 +430,6 @@ func PlayNamedSFX(slot: String, preferred_category: String = "ui", vol_offset_db
 						player.volume_db = vol_offset_db
 						player.play()
 						return true
-				if not is_zero_approx(vol_offset_db):
-					for entry in Pool:
-						var p: AudioStreamPlayer = entry["player"]
-						if p != null and p.playing and p.stream != null and p.stream.resource_path == path:
-							p.volume_db = vol_offset_db
 				return true
 	if not _missing_sfx_slots.has(clip):
 		_missing_sfx_slots.append(clip)
@@ -504,6 +509,9 @@ func PlayNamedLoopSFX(slot: String, preferred_category: String = "world", volume
 				var stream := _load_stream(path)
 				if stream == null:
 					continue
+				var dup := stream.duplicate() as AudioStream
+				if dup != null:
+					stream = dup
 				if stream is AudioStreamWAV:
 					var wav_stream := stream as AudioStreamWAV
 					wav_stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
@@ -647,6 +655,9 @@ func PlayLoopSFX(category: String, clip: String, volume_db: float = 0.0) -> bool
 	var stream := _load_stream(path)
 	if stream == null:
 		return false
+	var dup_loop := stream.duplicate() as AudioStream
+	if dup_loop != null:
+		stream = dup_loop
 	if stream is AudioStreamWAV:
 		var wav_stream := stream as AudioStreamWAV
 		wav_stream.loop_mode = AudioStreamWAV.LOOP_FORWARD

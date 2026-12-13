@@ -171,7 +171,7 @@ func _sync_fireplace_loop() -> void:
 	var am := get_node_or_null("/root/AudioManager")
 	if am == null:
 		return
-	var target_vol := -11.5 if (_modal_open or bool(am.get("_tension_mode"))) else -4.5
+	var target_vol := -19.0 if (_modal_open or bool(am.get("_tension_mode"))) else -12.5
 	if not _fp_loop_active and am.has_method("PlayLoopSFX"):
 		_fp_loop_active = am.PlayLoopSFX("world", "fire_crackle", target_vol)
 	elif _fp_loop_active and am.has_method("SetLoopSFXVolume"):

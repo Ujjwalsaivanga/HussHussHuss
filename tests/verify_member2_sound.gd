@@ -34,8 +34,14 @@ func _run() -> void:
 	var loop_dict: Dictionary = am.get("_loop_players")
 	var fp_player := loop_dict.get("world/fire_crackle") as AudioStreamPlayer
 	_assert(fp_player != null and is_instance_valid(fp_player) and fp_player.playing, "Fireplace loop should play continuously in LivingRoom")
+	_assert(fp_player != null and fp_player.volume_db <= -10.0, "Fireplace loop should stay gentle/low volume (<= -10 dB)")
 	if fp_player != null and fp_player.stream is AudioStreamWAV:
-		_assert((fp_player.stream as AudioStreamWAV).loop_mode == AudioStreamWAV.LOOP_FORWARD, "fire_crackle.wav should have LOOP_FORWARD enabled")
+		_assert((fp_player.stream as AudioStreamWAV).loop_mode == AudioStreamWAV.LOOP_FORWARD, "fire_crackle loop player should have LOOP_FORWARD enabled")
+	am.call("PlaySFX", "world", "fire_crackle")
+	for pe in am.get("Pool"):
+		var pp := pe["player"] as AudioStreamPlayer
+		if pp != null and pp.stream is AudioStreamWAV:
+			_assert((pp.stream as AudioStreamWAV).loop_mode == AudioStreamWAV.LOOP_DISABLED, "One-shot PoolPlayer must never inherit LOOP_FORWARD from loop cache")
 	liv.queue_free()
 	await process_frame
 	_assert(not am.get("_loop_players").has("world/fire_crackle"), "Fireplace loop should stop when exiting LivingRoom")

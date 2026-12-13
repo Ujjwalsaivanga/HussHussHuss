@@ -280,7 +280,7 @@ func _process(delta: float) -> void:
 		if not _modal_open and not hide_active:
 			_sink_sfx_timer -= dt
 			if _sink_sfx_timer <= 0.0:
-				_sink_sfx_timer = 1.55
+				_sink_sfx_timer = 1.95
 				if ResourceLoader.exists("res://assets/audio/sfx/world/sink_leak.wav"):
 					_play_sfx("world", "sink_leak")
 	elif _puddle_dry_time < 3.0:
