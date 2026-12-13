@@ -1,83 +1,108 @@
 extends SceneTree
 
-func _init() -> void:
-	await process_frame
-	var errors: Array[String] = []
+const IntroScript := preload("res://scripts/IntroSequence.gd")
+
+var _failures: Array[String] = []
+
+
+func _fail(msg: String) -> void:
+	_failures.append(msg)
+	printerr("FAIL: ", msg)
+
+
+func _assert(cond: bool, msg: String) -> void:
+	if not cond:
+		_fail(msg)
+
+
+func _initialize() -> void:
+	call_deferred("_run_checks")
+
+
+func _run_checks() -> void:
 	var gs := root.get_node_or_null("GameState")
-	var am := root.get_node_or_null("AudioManager")
-	if gs == null or am == null:
-		push_error("GameState or AudioManager autoload missing")
+	if gs != null and gs.has_method("reset_all"):
+		gs.reset_all()
+
+	var packed := load("res://scenes/IntroSequence.tscn") as PackedScene
+	_assert(packed != null, "IntroSequence.tscn should load")
+	if packed == null:
 		quit(1)
 		return
 
-	# 1. Test full 4-Act hybrid interactive flow of IntroSequence
-	var ps := load("res://scenes/IntroSequence.tscn") as PackedScene
-	if ps == null:
-		push_error("Failed to load IntroSequence.tscn")
-		quit(1)
-		return
-
-	var intro := ps.instantiate() as IntroSequence
-	intro.set("_skip_to_room_on_finish", false)
+	var intro: Node2D = packed.instantiate()
+	intro._skip_to_room_on_finish = false
 	root.add_child(intro)
+
+	await process_frame
 	await process_frame
 
-	var missing: Array = intro.get("_missing_assets")
-	if not missing.is_empty():
-		errors.append("IntroSequence missing assets: " + str(missing))
-	if String(am.get("_current_music_state")) != "calm":
-		errors.append("Expected calm music on intro start, got: " + String(am.get("_current_music_state")))
+	_assert(intro._missing_assets.is_empty(), "No missing textures: %s" % str(intro._missing_assets))
+	_assert(intro._bed_node != null and intro._bed_node.position.is_equal_approx(Vector2(192.0, 216.0)), "Bedroom bed matches Bedroom.gd coordinate")
+	_assert(intro._table_node != null and intro._table_node.position.is_equal_approx(Vector2(276.0, 166.0)), "Bedroom nightstand matches Bedroom.gd coordinate")
+	_assert(intro._pedestal_node != null and intro._pedestal_node.position.is_equal_approx(Vector2(346.0, 188.0)), "Bedroom pedestal matches Bedroom.gd showcase coordinate")
+	_assert(intro._dresser_node != null and intro._dresser_node.position.is_equal_approx(Vector2(562.0, 176.0)), "Bedroom dresser matches Bedroom.gd coordinate")
+	_assert(intro._attic_sort_entities.size() >= 4, "Attic stage includes clutter + broom + dustpile")
 
-	# Advance cleanly to WAIT_PULL_BOX (or wait ~2.7s natural pacing)
-	await create_timer(2.8).timeout
-	if int(intro.get("_beat")) != IntroSequence.Beat.WAIT_PULL_BOX:
-		errors.append("Expected WAIT_PULL_BOX beat after establish, got: %d" % int(intro.get("_beat")))
+	# Wait for ESTABLISH -> WAIT_PULL_BOX
+	await create_timer(2.7).timeout
+	_assert(intro._beat == IntroScript.Beat.WAIT_PULL_BOX, "Expected WAIT_PULL_BOX after establishing beat, got %s" % str(intro._beat))
 
-	if not bool(intro.call("trigger_pull_box")):
-		errors.append("trigger_pull_box failed")
-	await create_timer(2.0).timeout
-	if int(intro.get("_beat")) != IntroSequence.Beat.WAIT_TILT_MINI:
-		errors.append("Expected WAIT_TILT_MINI beat after box open, got: %d" % int(intro.get("_beat")))
+	var ok_pull: bool = intro.trigger_pull_box()
+	_assert(ok_pull, "trigger_pull_box() should succeed in WAIT_PULL_BOX")
+	_assert(intro._beat == IntroScript.Beat.PULL_AND_OPEN, "Expected immediate transition to PULL_AND_OPEN")
+	_assert(intro._pov_active and intro._pov_mode == "underbed", "Under-bed POV should open immediately on pull trigger")
 
-	if not bool(intro.call("trigger_tilt_miniature")):
-		errors.append("trigger_tilt_miniature failed")
+	# Confirm switch to unboxing POV then completion to WAIT_TILT_MINI
+	var saw_unbox := false
+	for _step in range(55):
+		await create_timer(0.1).timeout
+		if intro._pov_active and intro._pov_mode == "unbox":
+			saw_unbox = true
+		if intro._beat == IntroScript.Beat.WAIT_TILT_MINI:
+			break
 
-	# Wait through MINI_SELF_TILT + WORLD_TILT + FLOOR_SPLIT + FALLING + ATTIC_LANDING + ATTIC_REVEAL -> DONE
-	var waited := 0.0
+	_assert(saw_unbox, "Unboxing tabletop POV should play before WAIT_TILT_MINI")
+	_assert(intro._beat == IntroScript.Beat.WAIT_TILT_MINI, "Expected WAIT_TILT_MINI after unboxing sequence, got %s" % str(intro._beat))
+	_assert(not intro._pov_active and intro._mini_node.visible, "Glass miniature should sit visibly on pedestal in WAIT_TILT_MINI")
+
+	var ok_tilt: bool = intro.trigger_tilt_miniature()
+	_assert(ok_tilt, "trigger_tilt_miniature() should succeed in WAIT_TILT_MINI")
+	_assert(intro._pov_active and intro._pov_mode == "tilt", "Close-up miniature tilt POV should activate")
+
 	var saw_world_tilt := false
 	var saw_attic := false
-	while waited < 16.0 and int(intro.get("_beat")) != IntroSequence.Beat.DONE:
-		await create_timer(0.25).timeout
-		waited += 0.25
-		var b := int(intro.get("_beat"))
-		if b == IntroSequence.Beat.WORLD_TILT:
+	for _i in range(150):
+		await create_timer(0.1).timeout
+		if intro._beat == IntroScript.Beat.WORLD_TILT:
 			saw_world_tilt = true
-		elif b == IntroSequence.Beat.ATTIC_LANDING or b == IntroSequence.Beat.ATTIC_REVEAL:
+		elif intro._beat == IntroScript.Beat.ATTIC_LANDING or intro._beat == IntroScript.Beat.ATTIC_REVEAL:
 			saw_attic = true
+		elif intro._beat == IntroScript.Beat.DONE:
+			break
 
-	if not saw_world_tilt or not saw_attic or int(intro.get("_beat")) != IntroSequence.Beat.DONE:
-		errors.append("Intro did not complete all acts cleanly (world_tilt=%s, attic=%s, final_beat=%d)" % [str(saw_world_tilt), str(saw_attic), int(intro.get("_beat"))])
-	if int(gs.get("story_step")) != 0 or String(gs.get("current_room")) != "attic":
-		errors.append("Expected handoff at story_step=0 in attic, got step=%d room=%s" % [int(gs.get("story_step")), String(gs.get("current_room"))])
+	_assert(saw_world_tilt, "Should enter WORLD_TILT during Act 3")
+	_assert(saw_attic, "Should enter Attic reveal/landing during Act 4")
+	_assert(intro._beat == IntroScript.Beat.DONE, "Should finish in DONE, got %s" % str(intro._beat))
+	_assert(intro._attic_pivot.scale.y < -0.95, "Attic final orientation should match upside-down Attic.tscn")
 
+	if gs != null:
+		_assert(gs.story_step == 0, "GameState.story_step should be 0 on intro finish")
+		_assert(gs.current_room == "attic", "GameState.current_room should be attic on intro finish")
+
+	# Also test fast-skip path on a second instance
+	var intro2: Node2D = packed.instantiate()
+	intro2._skip_to_room_on_finish = false
+	root.add_child(intro2)
+	await process_frame
+	intro2.skip_intro()
+	_assert(intro2._beat == IntroScript.Beat.DONE, "skip_intro() should transition straight to DONE")
+	intro2.queue_free()
 	intro.queue_free()
 	await process_frame
 
-	# 2. Test instant Skip path directly transitions cleanly
-	var intro2 := ps.instantiate() as IntroSequence
-	intro2.set("_skip_to_room_on_finish", false)
-	root.add_child(intro2)
-	await process_frame
-	intro2.call("skip_intro")
-	if int(intro2.get("_beat")) != IntroSequence.Beat.DONE:
-		errors.append("skip_intro did not finish immediately")
-	intro2.queue_free()
-	await process_frame
-
-	if errors.is_empty():
+	if _failures.is_empty():
 		print("INTRO_ALL_CHECKS_PASSED")
 		quit(0)
 	else:
-		for e in errors:
-			push_error("INTRO_CHECK_FAILED: " + e)
 		quit(1)
