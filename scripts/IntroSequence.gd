@@ -19,16 +19,16 @@ const SCREEN_SIZE := Vector2(640.0, 360.0)
 const CENTER := Vector2(320.0, 180.0)
 const SKIP_HOLD_SEC := 0.85
 
-# Beat durations
-const T_ESTABLISH := 4.10
+# Beat durations (paced for comfortable reading)
+const T_ESTABLISH := 4.60
 const T_PULL_AND_OPEN := 5.60
-const T_MINI_SELF_TILT := 3.80
-const T_WORLD_TILT := 3.20
-const T_FLOOR_SPLIT := 2.30
-const T_FALLING := 1.85
-const T_ATTIC_LANDING := 2.95
-const T_ATTIC_REVEAL := 4.20
-const DLG_CHARS_PER_SEC := 26.0
+const T_MINI_SELF_TILT := 4.20
+const T_WORLD_TILT := 3.40
+const T_FLOOR_SPLIT := 2.60
+const T_FALLING := 1.90
+const T_ATTIC_LANDING := 3.20
+const T_ATTIC_REVEAL := 4.40
+const DLG_CHARS_PER_SEC := 24.0
 
 var _tex := {}
 var _missing_assets: Array[String] = []
@@ -1239,14 +1239,14 @@ func _process(delta: float) -> void:
 		Beat.PULL_AND_OPEN:
 			if _card_active and _card_mode == "unbox":
 				var sa := get_node_or_null("/root/StoryAudio")
-				if not _card_box_open_sfx_done and _card_t >= 0.55:
+				if not _card_box_open_sfx_done and _card_t >= 0.70:
 					_card_box_open_sfx_done = true
 					_card_flash = 0.85
 					if sa != null and sa.has_method("on_box_open"):
 						sa.on_box_open()
 					_card_title.text = "FOUND SOMETHING INSIDE!"
 					_say("Girl", "Wait... inside this old box...")
-				if not _card_mini_lift_sfx_done and _card_t >= 1.55:
+				if not _card_mini_lift_sfx_done and _card_t >= 2.20:
 					_card_mini_lift_sfx_done = true
 					if sa != null and sa.has_method("on_chit_revealed"):
 						sa.on_chit_revealed()
@@ -1262,7 +1262,7 @@ func _process(delta: float) -> void:
 		Beat.MINI_SELF_TILT:
 			if _card_t >= 0.85 and not _card_tilt_sfx_done:
 				_say("Girl", "I let go already—!")
-			if _card_t >= 1.18 and not _card_tilt_sfx_done:
+			if _card_t >= 2.15 and not _card_tilt_sfx_done:
 				_card_tilt_sfx_done = true
 				var am := get_node_or_null("/root/AudioManager")
 				if am != null and am.has_method("PlayMusic"):
