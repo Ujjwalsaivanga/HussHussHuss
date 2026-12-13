@@ -1438,6 +1438,13 @@ func _finish_to_attic() -> void:
 		gs.current_room = "attic"
 		gs.spawn_tag = ""
 		gs.set_objective("Explore the attic.")
+	var sa := get_node_or_null("/root/StoryAudio")
+	if sa != null and sa.has_method("on_game_start"):
+		sa.on_game_start()
+	else:
+		var am := get_node_or_null("/root/AudioManager")
+		if am != null and am.has_method("PlayMusic"):
+			am.PlayMusic("calm")
 	if _skip_to_room_on_finish and get_tree() != null:
 		get_tree().change_scene_to_file("res://scenes/Attic.tscn")
 

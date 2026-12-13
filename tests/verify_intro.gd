@@ -96,6 +96,7 @@ func _run_checks() -> void:
 	_assert(saw_dramatic_music, "Should switch to intense 'dramatic' music when miniature moves")
 	_assert(saw_bold_banner, "Should display bold transition text banners during events")
 	_assert(intro._beat == IntroScript.Beat.DONE, "Should finish in DONE, got %s" % str(intro._beat))
+	_assert(am != null and String(am._current_music_state) == "calm", "Post-intro transition should switch back to normal 'calm' (calm.ogg) music, got %s" % (String(am._current_music_state) if am != null else "null"))
 	_assert(intro._attic_pivot.scale.y < -0.95, "Attic final orientation should match upside-down Attic.tscn")
 
 	if gs != null:

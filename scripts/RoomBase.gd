@@ -87,7 +87,8 @@ func _play_sfx(category: String, clip: String) -> void:
 
 func _ensure_music_started() -> void:
 	var am := get_node_or_null("/root/AudioManager")
-	if am != null and am.get("_current_music_state") == "stop":
+	var cur := String(am.get("_current_music_state")) if am != null else ""
+	if am != null and cur in ["stop", "intro_calm", "dramatic"]:
 		var gs := _get_game_state()
 		if gs != null and int(gs.story_step) >= 5 and am.has_method("PlayMusic"):
 			am.PlayMusic("unsettling")

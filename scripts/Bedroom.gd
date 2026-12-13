@@ -4,12 +4,17 @@ const LADDER_POS := Vector2(492.0, 154.0)
 const DOOR_POS := Vector2(76.0, 154.0)
 const LAMP_POS := Vector2(276.0, 166.0)
 const LAMP_INTERACT_RADIUS := 54.0
+const SHOWCASE_POS := Vector2(346.0, 188.0)
+const SHOWCASE_INTERACT_RADIUS := 64.0
 
 var _tex := {}
 var _lamp_sprite: Sprite2D
 var _lamp_mat: ShaderMaterial
 var _lamp_modal: MiniatureTaskModal
 var _lamp_won_pending_restore: bool = false
+var _showcase_sprite: Sprite2D
+var _showcase_mat: ShaderMaterial
+var _double_seq: MiniatureDoubleSequence = null
 
 
 func _ready() -> void:
@@ -55,6 +60,17 @@ func _ready() -> void:
 			_lamp_mat = _make_outline_mat()
 			_lamp_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 			_lamp_sprite.material = _lamp_mat
+		var sc_body := room_world.get_node_or_null("Prop_miniature_showcase")
+		if sc_body != null:
+			for ch in sc_body.get_children():
+				if ch is Sprite2D and (ch as Sprite2D).texture != null and (ch as Sprite2D).texture.get_height() >= 60:
+					_showcase_sprite = ch as Sprite2D
+					break
+		if _showcase_sprite != null:
+			_showcase_mat = _make_outline_mat()
+			_showcase_mat.set_shader_parameter("outline_color", Color("#a8d6ff"))
+			_showcase_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			_showcase_sprite.material = _showcase_mat
 	if _backdrop != null:
 		_backdrop.queue_redraw()
 
@@ -64,6 +80,9 @@ func _process(delta: float) -> void:
 	if _lamp_mat != null and player != null:
 		var show_outline := not _modal_open and _can_interact_lamp() and player.global_position.distance_to(_lamp_world_pos()) <= LAMP_INTERACT_RADIUS
 		_lamp_mat.set_shader_parameter("outline_alpha", 1.0 if show_outline else 0.0)
+	if _showcase_mat != null and player != null:
+		var show_sc := not _modal_open and _can_inspect_showcase() and player.global_position.distance_to(_showcase_world_pos()) <= SHOWCASE_INTERACT_RADIUS
+		_showcase_mat.set_shader_parameter("outline_alpha", 1.0 if show_sc else 0.0)
 
 
 func _can_interact_lamp() -> bool:
@@ -77,32 +96,82 @@ func _lamp_world_pos() -> Vector2:
 	return room_world.to_global(LAMP_POS) if room_world != null else LAMP_POS
 
 
+func _can_inspect_showcase() -> bool:
+	var gs := _get_game_state()
+	if gs == null:
+		return false
+	return bool(gs.lamp_puzzle_solved) and not bool(gs.miniature_double_seen)
+
+
+func _showcase_world_pos() -> Vector2:
+	return room_world.to_global(SHOWCASE_POS) if room_world != null else SHOWCASE_POS
+
+
 func _get_room_interactable() -> Dictionary:
-	if player == null or not _can_interact_lamp():
+	if player == null:
 		return {}
-	if player.global_position.distance_to(_lamp_world_pos()) <= LAMP_INTERACT_RADIUS:
+	if _can_interact_lamp() and player.global_position.distance_to(_lamp_world_pos()) <= LAMP_INTERACT_RADIUS:
 		return {"type": "lamp_puzzle", "label": "E - Use Table Lamp (First Ripple)"}
+	if _can_inspect_showcase() and player.global_position.distance_to(_showcase_world_pos()) <= SHOWCASE_INTERACT_RADIUS:
+		return {"type": "showcase_double", "label": "E - Inspect Miniature Showcase"}
 	return {}
 
 
 func _on_room_interact(data: Dictionary) -> void:
-	if String(data.get("type", "")) == "lamp_puzzle":
+	var t := String(data.get("type", ""))
+	if t == "lamp_puzzle":
 		_open_lamp_puzzle()
+	elif t == "showcase_double":
+		_open_miniature_double_sequence()
 
 
 func _on_room_click_custom(room_local_pos: Vector2) -> bool:
-	if not _can_interact_lamp():
-		return false
-	var lamp_rect := Rect2(LAMP_POS.x - 24.0, LAMP_POS.y - 76.0, 48.0, 82.0)
-	if not lamp_rect.has_point(room_local_pos):
-		return false
-	if player != null and player.global_position.distance_to(_lamp_world_pos()) <= LAMP_INTERACT_RADIUS + 8.0:
-		_open_lamp_puzzle()
-	else:
-		var gs := _get_game_state()
-		if gs != null:
-			gs.say("Girl", "I should walk closer to the table lamp.")
-	return true
+	if _can_interact_lamp():
+		var lamp_rect := Rect2(LAMP_POS.x - 24.0, LAMP_POS.y - 76.0, 48.0, 82.0)
+		if lamp_rect.has_point(room_local_pos):
+			if player != null and player.global_position.distance_to(_lamp_world_pos()) <= LAMP_INTERACT_RADIUS + 8.0:
+				_open_lamp_puzzle()
+			else:
+				var gs := _get_game_state()
+				if gs != null:
+					gs.say("Girl", "I should walk closer to the table lamp.")
+			return true
+	if _can_inspect_showcase():
+		var sc_rect := Rect2(SHOWCASE_POS.x - 32.0, SHOWCASE_POS.y - 96.0, 64.0, 102.0)
+		if sc_rect.has_point(room_local_pos):
+			if player != null and player.global_position.distance_to(_showcase_world_pos()) <= SHOWCASE_INTERACT_RADIUS + 8.0:
+				_open_miniature_double_sequence()
+			else:
+				var gs := _get_game_state()
+				if gs != null:
+					gs.say("Girl", "I should walk closer to inspect the miniature showcase.")
+			return true
+	return false
+
+
+func _open_miniature_double_sequence() -> void:
+	if not _can_inspect_showcase():
+		return
+	if _double_seq != null and is_instance_valid(_double_seq):
+		return
+	_play_sfx("ui", "interact")
+	set_modal_open(true)
+	if _hud_layer != null:
+		_hud_layer.visible = false
+	_double_seq = MiniatureDoubleSequence.launch(self)
+	_double_seq.sequence_finished.connect(_on_miniature_double_finished)
+
+
+func _on_miniature_double_finished() -> void:
+	_double_seq = null
+	if _hud_layer != null:
+		_hud_layer.visible = true
+	set_modal_open(false)
+	var gs := _get_game_state()
+	if gs != null:
+		gs.miniature_double_seen = true
+		gs.set_objective("Head downstairs to the Living Room.")
+		gs.say("Girl", "A crumpled paper ball near my feet... How did she throw something into the real world?!")
 
 
 func _open_lamp_puzzle() -> void:

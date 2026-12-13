@@ -31,6 +31,7 @@ var lamp_puzzle_solved: bool = false
 var cart_placed: bool = false
 var cart_position: Vector2 = Vector2(390.0, 272.0)
 var box_collected: bool = false
+var miniature_double_seen: bool = false
 var sink_leak_active: bool = false
 var sink_puzzle_solved: bool = false
 
