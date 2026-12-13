@@ -44,6 +44,7 @@ var _backdrop: Node2D
 var _interactables_layer: Node2D
 var _hud_layer: CanvasLayer
 var _room_label: Label
+var _objective_panel: PanelContainer
 var _objective_label: Label
 var _prompt_label: Label
 var _inv_slot_panel: PanelContainer
@@ -722,16 +723,35 @@ func _build_minimal_hud() -> void:
 		_inv_tex_key = Player._create_placeholder_tex(32, 36, Color("#e8c15a"))
 
 	_room_label = Label.new()
-	_room_label.position = Vector2(8.0, 6.0)
+	_room_label.position = Vector2(8.0, 5.0)
 	_room_label.add_theme_font_size_override("font_size", 9)
-	_room_label.add_theme_color_override("font_color", Color(0.92, 0.88, 0.80, 0.85))
+	_room_label.add_theme_constant_override("outline_size", 2)
+	_room_label.add_theme_color_override("font_color", Color(0.92, 0.88, 0.80, 0.90))
+	_room_label.add_theme_color_override("font_outline_color", Color(0.05, 0.03, 0.06, 0.92))
 	_hud_layer.add_child(_room_label)
 
+	_objective_panel = PanelContainer.new()
+	_objective_panel.name = "ObjectivePanel"
+	_objective_panel.position = Vector2(8.0, 18.0)
+	_objective_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var obj_style := StyleBoxFlat.new()
+	obj_style.bg_color = Color(0.07, 0.05, 0.09, 0.78)
+	obj_style.border_color = Color(0.62, 0.49, 0.34, 0.82)
+	obj_style.set_border_width_all(1)
+	obj_style.set_corner_radius_all(4)
+	obj_style.content_margin_left = 7
+	obj_style.content_margin_right = 7
+	obj_style.content_margin_top = 2
+	obj_style.content_margin_bottom = 3
+	_objective_panel.add_theme_stylebox_override("panel", obj_style)
+	_hud_layer.add_child(_objective_panel)
+
 	_objective_label = Label.new()
-	_objective_label.position = Vector2(8.0, 18.0)
-	_objective_label.add_theme_font_size_override("font_size", 9)
-	_objective_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.58, 0.92))
-	_hud_layer.add_child(_objective_label)
+	_objective_label.add_theme_font_size_override("font_size", 14)
+	_objective_label.add_theme_constant_override("outline_size", 2)
+	_objective_label.add_theme_color_override("font_color", Color(1.0, 0.90, 0.60, 0.98))
+	_objective_label.add_theme_color_override("font_outline_color", Color(0.05, 0.03, 0.06, 0.95))
+	_objective_panel.add_child(_objective_label)
 
 	# Inventory Slot (top-right, unflipped)
 	_inv_slot_panel = PanelContainer.new()
@@ -855,6 +875,30 @@ func _build_minimal_hud() -> void:
 func _on_objective_changed(text: String) -> void:
 	if _objective_label != null:
 		_objective_label.text = "Objective: " + text
+		refresh_objective_layout()
+
+
+func refresh_objective_layout() -> void:
+	if _objective_label == null or _objective_panel == null:
+		return
+	var chase_on := false
+	var fc := get_node_or_null("/root/FinalChaseController")
+	if fc != null and fc.has_method("is_chase_active"):
+		chase_on = bool(fc.call("is_chase_active"))
+	var font_sz := 12 if chase_on else 14
+	_objective_label.add_theme_font_size_override("font_size", font_sz)
+	var max_w := 152.0 if chase_on else 558.0
+	var font := _objective_label.get_theme_font("font")
+	var line_w := 0.0
+	if font != null:
+		line_w = font.get_string_size(_objective_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_sz).x
+	if line_w > max_w:
+		_objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_objective_label.custom_minimum_size = Vector2(max_w, 0.0)
+	else:
+		_objective_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		_objective_label.custom_minimum_size = Vector2.ZERO
+	_objective_panel.reset_size()
 
 
 func _on_held_item_changed_hud(_item_id: String) -> void:

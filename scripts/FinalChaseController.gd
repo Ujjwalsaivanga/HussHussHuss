@@ -263,7 +263,7 @@ func _build_layers() -> void:
 	_timer_bar_bg.add_child(_timer_bar_fill)
 
 	_safety_panel = PanelContainer.new()
-	_safety_panel.position = Vector2(10.0, 42.0)
+	_safety_panel.position = Vector2(10.0, 64.0)
 	var ssb := StyleBoxFlat.new()
 	ssb.bg_color = Color(0.08, 0.06, 0.10, 0.82)
 	ssb.border_color = Color(0.55, 0.45, 0.48, 0.8)
@@ -284,8 +284,8 @@ func _build_layers() -> void:
 	_safety_panel.add_child(_safety_check)
 
 	_caption_panel = PanelContainer.new()
-	_caption_panel.position = Vector2(140.0, 42.0)
-	_caption_panel.size = Vector2(360.0, 22.0)
+	_caption_panel.position = Vector2(180.0, 42.0)
+	_caption_panel.size = Vector2(280.0, 22.0)
 	_caption_panel.visible = false
 	var csb := StyleBoxFlat.new()
 	csb.bg_color = Color(0.05, 0.02, 0.04, 0.82)
@@ -671,6 +671,8 @@ func _start_chase_run_state(room: Node, player_pos: Vector2, with_appear_beat: b
 	_pause_reduce_cb.set_pressed_no_signal(red_on)
 
 	_attach_chase_to_current_room(room)
+	if room.has_method("refresh_objective_layout"):
+		room.call_deferred("refresh_objective_layout")
 	var flk := _flk()
 	if flk != null and flk.has_method("start_flicker"):
 		flk.call("start_flicker", "red_emergency")
@@ -745,6 +747,8 @@ func on_room_entered(room: Node) -> void:
 			if gs != null and ESCAPE_DOOR == "kitchen_back":
 				gs.set_objective("ESCAPE! Unlock the kitchen door with the Golden Key!")
 		_attach_chase_to_current_room(room)
+		if room.has_method("refresh_objective_layout"):
+			room.call_deferred("refresh_objective_layout")
 		var p := room.get("player") as Player
 		if p != null:
 			p.movement_speed_scale = CHASE_PLAYER_SPEED_SCALE

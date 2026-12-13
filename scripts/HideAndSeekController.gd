@@ -140,7 +140,7 @@ func _build_layers() -> void:
 
 	_caption_panel = PanelContainer.new()
 	_caption_panel.name = "HideSeekCaptionBar"
-	_caption_panel.position = Vector2(180.0, 32.0)
+	_caption_panel.position = Vector2(180.0, 46.0)
 	_caption_panel.size = Vector2(280.0, 26.0)
 	_caption_panel.pivot_offset = _caption_panel.size * 0.5
 	_caption_panel.visible = false
