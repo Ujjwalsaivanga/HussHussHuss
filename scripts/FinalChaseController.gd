@@ -891,6 +891,10 @@ func begin_escape_door_unlock(room: Node) -> void:
 		return
 	_state = State.UNLOCKING
 	_unlock_timer = UNLOCK_DURATION_SEC
+	if room != null:
+		var plbl := room.get("_prompt_label") as Control
+		if plbl != null:
+			plbl.visible = false
 	var p := room.get("player") as Player if room != null else null
 	if p != null:
 		p.movement_locked = true
@@ -1271,7 +1275,15 @@ func _begin_escape_sequence(room: Node) -> void:
 		gs.chase_active = false
 		gs.chase_done = true
 		gs.game_complete = true
+		gs.remove_item("golden_key")
 		gs.set_story_step(13)
+	if room != null:
+		var rhud := room.get("_hud_layer") as CanvasLayer
+		if rhud != null:
+			rhud.visible = false
+		var rplbl := room.get("_prompt_label") as Control
+		if rplbl != null:
+			rplbl.visible = false
 
 	var flk := _flk()
 	if flk != null and flk.has_method("stop_flicker"):

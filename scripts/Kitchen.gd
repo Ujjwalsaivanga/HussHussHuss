@@ -406,9 +406,11 @@ func _get_room_interactable() -> Dictionary:
 	if _modal_open or player == null:
 		return {}
 	var gs_ch := _get_game_state()
-	if gs_ch != null and bool(gs_ch.get("chase_active")) and FinalChaseController.ESCAPE_DOOR == "kitchen_back":
-		if player.global_position.distance_to(room_world.to_global(BACK_DOOR_POS)) <= 52.0:
+	if gs_ch != null and bool(gs_ch.get("chase_active")) and not bool(gs_ch.get("chase_done")) and FinalChaseController.ESCAPE_DOOR == "kitchen_back":
+		if not _chase_lock_broken and player.global_position.distance_to(room_world.to_global(BACK_DOOR_POS)) <= 52.0:
 			return {"type": "chase_back_door", "label": "E - Unlock"}
+		return {}
+	if gs_ch != null and bool(gs_ch.get("chase_done")):
 		return {}
 	if not _is_sink_fixed() and _is_near(SINK_INTERACT_POS):
 		return {"type": "sink", "label": "E: inspect the leaking sink"}

@@ -1358,7 +1358,8 @@ func _process(delta: float) -> void:
 
 	if _prompt_label == null or player == null:
 		return
-	if _modal_open or (_dialogue_panel != null and _dialogue_panel.visible):
+	var fc_hud := get_node_or_null("/root/FinalChaseController") as FinalChaseController
+	if _modal_open or (_dialogue_panel != null and _dialogue_panel.visible) or (fc_hud != null and (fc_hud._state == FinalChaseController.State.UNLOCKING or fc_hud.is_blocking_sequence())):
 		_prompt_label.visible = false
 		return
 
