@@ -688,14 +688,27 @@ func _collect_wet_note() -> void:
 	if gs == null or not _is_wet_note_available():
 		return
 	gs.wet_note_found = true
-	var screen_pos := _wet_note_sprite.get_global_transform_with_canvas().origin if _wet_note_sprite != null else Vector2(478.0, 158.0)
 	if _wet_note_sprite != null:
 		_wet_note_sprite.visible = false
 	var wet_tex := Player._load_tex("res://assets/attic/chit.png")
 	if wet_tex == null:
 		wet_tex = Player._create_placeholder_tex(48, 44, Color("#b9d8ee"))
-	_play_sfx("ui", "interact")
-	play_fly_to_inventory(screen_pos, wet_tex, Vector2(0.8, 0.8), func() -> void:
+	# Display the wet note on screen for 3 seconds before flying it to inventory
+	_open_item_inspect_modal("wet_note")
+	if get_tree() != null:
+		get_tree().create_timer(3.0).timeout.connect(func() -> void:
+			_finish_wet_note_collection(wet_tex)
+		)
+
+
+func _finish_wet_note_collection(wet_tex: Texture2D) -> void:
+	if not is_inside_tree():
+		return
+	var gs := _get_game_state()
+	if gs != null and gs.has_item("wet_note"):
+		return
+	_close_item_inspect_modal()
+	play_fly_to_inventory(Vector2(320.0, 180.0), wet_tex, Vector2(0.8, 0.8), func() -> void:
 		var gs_cb := _get_game_state()
 		if gs_cb != null:
 			gs_cb.add_item("wet_note")
@@ -704,7 +717,7 @@ func _collect_wet_note() -> void:
 				gs_cb.set_objective("Find the picture wall in the bedroom.")
 			else:
 				gs_cb.set_objective("Something is missing from the dreamcatcher. Search the house.")
-			gs_cb.say("Girl", "Picked up the wet note from under the drain.")
+			gs_cb.say("Girl", "I'll keep this wet note in my bag so I can check it anytime.")
 		_play_sfx("ui", "success")
 	)
 

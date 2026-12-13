@@ -1079,6 +1079,10 @@ func _on_bag_item_selected(item_id: String) -> void:
 		_open_item_inspect_modal(item_id)
 		return
 	_play_sfx("ui", "interact")
+	if item_id == "wet_note" or item_id == "code_paper":
+		if _bag_panel != null:
+			_bag_panel.visible = false
+		_open_item_inspect_modal(item_id)
 
 
 func _on_bag_combine_pressed() -> void:
