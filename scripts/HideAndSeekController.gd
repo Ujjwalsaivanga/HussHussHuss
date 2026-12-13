@@ -76,6 +76,7 @@ var _video_elapsed: float = 0.0
 var _video_frame: int = 0
 var _skip_hold_time: float = 0.0
 var _fallback_knock_stage: int = 0
+var _crash_played: bool = false
 
 # CanvasLayer visuals (NEVER inside RoomWorld, NEVER flipped/shaken)
 var _fx_layer: CanvasLayer
@@ -458,6 +459,12 @@ func _process(delta: float) -> void:
 		Phase.CUTSCENE_FADE_IN:
 			var t := clampf(_phase_time / 0.5, 0.0, 1.0)
 			_fade_rect.color.a = 1.0 - t
+			if not _crash_played and _phase_time >= 0.14:
+				_crash_played = true
+				_play_slot("bedroom_crash", "story", 1.5)
+				_show_caption("[A heavy crash echoes from upstairs...]", 1.5, true)
+				if active_room != null and active_room.has_method("trigger_camera_shake"):
+					active_room.call("trigger_camera_shake", 0.45, 4.5)
 			if t >= 1.0:
 				_finish_fade_in(active_room, gs)
 
@@ -811,6 +818,7 @@ func _end_cutscene_video() -> void:
 		_video_stream_player.stop()
 	if _video_audio_player != null and is_instance_valid(_video_audio_player):
 		_video_audio_player.stop()
+	_crash_played = false
 	_fade_rect.color.a = 1.0
 	_cutscene_layer.visible = false
 	_phase = Phase.CUTSCENE_FADE_IN

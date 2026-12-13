@@ -26,6 +26,8 @@ var _time: float = 0.0
 var _lift_progress: float = 0.0
 var _key_draw_scale: float = 1.0
 var _tw: Tween
+var _last_glint_cycle: int = -1
+var _prev_key_hovered: bool = false
 
 var _drawer_rect: Rect2 = Rect2(26.0, 12.0, 344.0, 196.0)
 var _key_rect: Rect2 = Rect2(166.0, 74.0, 64.0, 72.0)
@@ -118,7 +120,12 @@ func open_drawer(has_key: bool) -> void:
 	_lift_progress = 0.0
 	_key_draw_scale = 1.0
 	_time = 0.0
+	_last_glint_cycle = -1
+	_prev_key_hovered = false
 	visible = true
+
+	if has_key:
+		_play_drawer_slot("key_shine", "world", -2.5, 1.0)
 
 	if _tw != null and _tw.is_valid():
 		_tw.kill()
@@ -147,6 +154,7 @@ func close_zoom_out() -> void:
 		return
 	_busy = true
 	_picking_up = false
+	_play_drawer_slot("drawer_slide", "world", -4.5, 0.90)
 	if _tw != null and _tw.is_valid():
 		_tw.kill()
 	_tw = create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
@@ -174,6 +182,12 @@ func _process(delta: float) -> void:
 		return
 	var dt := minf(delta, 0.05)
 	_time += dt
+	if _open and _has_key and not _picking_up:
+		var cycle_idx := int(floor(_time / 2.0))
+		if fmod(_time, 2.0) < 0.40 and cycle_idx != _last_glint_cycle:
+			_last_glint_cycle = cycle_idx
+			if _time >= 0.45:
+				_play_drawer_slot("key_shine", "world", -6.0, 1.08)
 	var target_sc := 1.14 if (_key_hovered and _has_key and not _picking_up) else (1.22 if _picking_up else 1.0)
 	_key_draw_scale = lerpf(_key_draw_scale, target_sc, minf(1.0, dt * 14.0))
 	_canvas.queue_redraw()
@@ -218,7 +232,11 @@ func _on_canvas_gui_input(event: InputEvent) -> void:
 
 
 func _update_hover(mpos: Vector2) -> void:
+	var was_hovered := _prev_key_hovered
 	_key_hovered = _has_key and _key_rect.grow(8.0).has_point(mpos)
+	_prev_key_hovered = _key_hovered
+	if _key_hovered and not was_hovered and not _busy and not _picking_up:
+		_play_drawer_slot("key_shine", "world", -7.5, 1.16)
 	_hovered_decor = ""
 	if not _key_hovered:
 		for item in _decor_items:
@@ -242,6 +260,7 @@ func trigger_key_pickup() -> void:
 	var am := get_node_or_null("/root/AudioManager")
 	if am != null and am.has_method("PlayNamedSFX"):
 		am.PlayNamedSFX("key_pickup", "world")
+		am.PlayNamedSFX("key_shine", "world", -2.0, 1.12)
 
 	var lift_tw := create_tween()
 	lift_tw.tween_method(func(p: float) -> void:
@@ -254,6 +273,12 @@ func trigger_key_pickup() -> void:
 		_picking_up = false
 		key_claimed.emit(screen_pos)
 	)
+
+
+func _play_drawer_slot(slot: String, cat: String, vol_db: float = 0.0, pitch: float = 1.0) -> void:
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null and am.has_method("PlayNamedSFX"):
+		am.PlayNamedSFX(slot, cat, vol_db, pitch)
 
 
 func _on_draw_drawer() -> void:

@@ -79,6 +79,7 @@ var _fridge_texture: Texture2D
 var _cloth_texture: Texture2D
 var _cloth_stages: Array[Texture2D] = []
 var _cloth_stage_progress: float = 0.0
+var _cloth_roll_sfx_cd: float = 0.0
 var _paper_texture: Texture2D
 var _valves: Array[ValveWidget] = []
 var _direction_labels: Array[Label] = []
@@ -609,6 +610,9 @@ func _on_cloth_gui_input(event: InputEvent) -> void:
 		_cloth_center = (pointer + _cloth_drag_offset).clamp(Vector2(0.0, 0.0), _body_draw.size)
 		_cloth_stage_progress = clampf(_cloth_center.distance_to(_cloth_drag_start) / CLOTH_PULL_THRESHOLD, 0.0, 1.0)
 		_cloth_rotation = clampf(_cloth_rotation + delta.x * 0.002, -0.5, 0.5)
+		if delta.length() >= 2.5 and _cloth_roll_sfx_cd <= 0.0:
+			_play_sfx("world", "cloth_rustle")
+			_cloth_roll_sfx_cd = 0.24
 		_cloth_last_pointer = pointer
 		_body_draw.queue_redraw()
 		_body_draw.accept_event()
@@ -628,6 +632,7 @@ func _pull_cloth_off() -> void:
 	if _cloth_pulled:
 		return
 	_cloth_dragging = false
+	_play_sfx("world", "cloth_rustle")
 	var slide := create_tween().set_parallel(true).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	slide.tween_property(self, "_cloth_stage_progress", 1.0, 0.34)
 	slide.finished.connect(func() -> void:
@@ -667,6 +672,7 @@ func _process(delta: float) -> void:
 		return
 	var dt := minf(delta, 0.05)
 	_leak_time += dt
+	_cloth_roll_sfx_cd = maxf(0.0, _cloth_roll_sfx_cd - dt)
 	if _mode == Mode.SINK and _phase == Phase.ACTIVE and _correct_count == 2 and not _two_correct_attempt_recorded:
 		_two_correct_time += dt
 		if _two_correct_time >= 20.0:

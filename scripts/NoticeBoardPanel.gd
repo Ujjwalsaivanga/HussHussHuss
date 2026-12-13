@@ -585,6 +585,8 @@ func _handle_pointer_down(pos: Vector2) -> void:
 	_drawing_stroke = true
 	_current_stroke_px = [pos]
 	_current_stroke_uv = [_to_photo_uv(photo_idx, pos)]
+	_play_slot("marker_scribble", "world")
+	_scribble_cooldown = 0.22
 
 
 func _append_stroke_point(pos: Vector2) -> void:

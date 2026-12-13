@@ -1247,6 +1247,8 @@ func _begin_drawer_auto_open() -> void:
 		_hang_animating = false
 		set_modal_open(false)
 		var gs := _get_game_state()
+		if am != null and am.has_method("PlayNamedSFX") and (gs == null or not bool(gs.golden_key_collected)):
+			am.PlayNamedSFX("key_shine", "world", -3.0)
 		if gs != null:
 			gs.set_objective("Search the drawer.")
 			gs.say("Girl", "A drawer just opened by itself...")
@@ -1263,6 +1265,9 @@ func _interact_with_drawer() -> void:
 	if _drawer_panel == null:
 		return
 	_play_sfx("ui", "interact")
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null and am.has_method("PlayNamedSFX"):
+		am.PlayNamedSFX("drawer_slide", "world", -1.5)
 	set_modal_open(true)
 	_drawer_panel.open_drawer(not bool(gs.golden_key_collected))
 
@@ -1281,6 +1286,7 @@ func _on_golden_key_landed() -> void:
 		if am.has_method("PlayNamedSFX"):
 			am.PlayNamedSFX("inventory_add", "ui")
 			am.PlayNamedSFX("key_clang", "world")
+			am.PlayNamedSFX("key_shine", "world", -2.0)
 		if am.has_method("PlayNamedSFXFadeOut"):
 			am.PlayNamedSFXFadeOut("evil_laugh", "story", 1.25, 0.0)
 

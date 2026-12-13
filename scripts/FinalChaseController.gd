@@ -95,6 +95,7 @@ var _sliding_triggered: bool = false
 var _base_shake_amp: float = 0.0
 var _smoothed_closeness: float = 0.0
 var _whisper_cd: float = 3.2
+var _heartbeat_cd: float = 0.0
 var _heartbeat_sec_last: int = -1
 var _caption_timer: float = 0.0
 var _pause_open: bool = false
@@ -1061,17 +1062,20 @@ func _process_running(dt: float) -> void:
 		cam_node.offset = Vector2(roundf(sin(t_ms * 1.9) * capped), roundf(cos(t_ms * 2.4) * capped))
 
 	if am != null:
+		if am.has_method("SetChaseMusicUrgency"):
+			var time_urgency := clampf(1.0 - (_time_left / CHASE_TIME), 0.0, 1.0)
+			am.call("SetChaseMusicUrgency", maxf(closeness, time_urgency * 0.85))
 		if am.has_method("SetNamedLoopSFXParams"):
 			am.call("SetNamedLoopSFXParams", "light_buzz", lerpf(-12.0, -3.0, closeness), 1.0)
 			am.call("SetNamedLoopSFXParams", "house_rumble", lerpf(-10.0, -2.0, closeness), 1.0)
-		if _time_left < 5.0 and am.has_method("PlayNamedLoopSFX"):
-			am.call("PlayNamedLoopSFX", "breath_heavy", "story", -4.0, 1.0)
-		if _time_left < 10.0:
-			var sec_int := int(ceilf(_time_left))
-			if sec_int != _heartbeat_sec_last:
-				_heartbeat_sec_last = sec_int
-				if am.has_method("PlayNamedSFX"):
-					am.call("PlayNamedSFX", "heartbeat", "story")
+		if (_time_left < 8.0 or closeness > 0.55) and am.has_method("PlayNamedLoopSFX"):
+			am.call("PlayNamedLoopSFX", "breath_heavy", "story", lerpf(-8.0, -2.0, closeness), 1.0)
+		_heartbeat_cd = maxf(0.0, _heartbeat_cd - dt)
+		var danger := maxf(closeness, clampf((18.0 - _time_left) / 18.0, 0.0, 1.0))
+		if (closeness > 0.38 or _time_left < 18.0) and _heartbeat_cd <= 0.0:
+			_heartbeat_cd = lerpf(0.95, 0.42, danger)
+			if am.has_method("PlayNamedSFX"):
+				am.call("PlayNamedSFX", "heartbeat", "story", lerpf(-5.0, 0.5, danger), lerpf(1.0, 1.18, danger))
 
 	_whisper_cd -= dt
 	if _whisper_cd <= 0.0:

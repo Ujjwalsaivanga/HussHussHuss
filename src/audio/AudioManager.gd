@@ -57,16 +57,19 @@ const TENSION_TASK_SFX: Array[String] = [
 	"key_pickup",
 	"inventory_add",
 	"key_clang",
+	"key_shine",
 	"bulb_pop",
 	"key_unlock",
 	"caught_sting",
+	"bedroom_crash",
+	"fire_crackle",
 	"ending_whisper",
 	"footsteps_heavy",
 	"counterpart_footsteps",
 	"breath_heavy",
 	"whispers",
 ]
-const TENSION_TASK_SFX_DB: float = -14.0
+const TENSION_TASK_SFX_DB: float = -4.5
 
 const PRIORITY_UI: int = 10
 const PRIORITY_VOICE: int = 10
@@ -280,14 +283,7 @@ func PlayMusic(state: String) -> void:
 
 	var path: String = TENSION_MUSIC_PATH if state == "tension" else "res://assets/audio/music/%s.ogg" % state
 	if state in ["chase", "chase_music"]:
-		var cm_ogg := "res://assets/audio/music/chase_music.ogg"
-		var cm_wav := "res://assets/audio/music/chase_music.wav"
-		if ResourceLoader.exists(cm_ogg) or ResourceLoader.exists(cm_wav):
-			path = cm_ogg if ResourceLoader.exists(cm_ogg) else cm_wav
-		else:
-			if not _missing_sfx_slots.has("chase_music"):
-				_missing_sfx_slots.append("chase_music (using chase.ogg)")
-			path = "res://assets/audio/music/chase.ogg"
+		path = "res://assets/audio/music/chase.ogg"
 	elif state != "tension" and not _stream_cache.has(path) and not ResourceLoader.exists(path):
 		var wav_path: String = "res://assets/audio/music/%s.wav" % state
 		if _stream_cache.has(wav_path) or ResourceLoader.exists(wav_path):
@@ -324,13 +320,13 @@ func PlayMusic(state: String) -> void:
 	_current_music_state = state
 	_music_player.bus = "Music"
 
-	# From silence or hard cut to chase/dramatic: immediate playback at MUSIC_VOLUME_DB, no crossfade
-	if prev_state == "stop" or state in ["chase", "dramatic"]:
+	# From silence or hard cut to chase/chase_music/dramatic: immediate playback at MUSIC_VOLUME_DB, no crossfade
+	if prev_state == "stop" or state in ["chase", "chase_music", "dramatic"]:
 		_music_player.stop()
 		_music_player.stream = stream
 		_music_player.volume_db = MUSIC_VOLUME_DB
 		_music_player.play()
-		if state in ["chase", "dramatic"]:
+		if state in ["chase", "chase_music", "dramatic"]:
 			print("[AudioManager] PlayMusic(%s) — hard cut, volume_db=%.2f" % [state, _music_player.volume_db])
 		else:
 			print("[AudioManager] PlayMusic(%s) — started from stop, volume_db=%.2f" % [state, _music_player.volume_db])
@@ -464,13 +460,13 @@ func start_chase_music(fade_out_sec: float = 0.5) -> void:
 			_current_music_state = "stop"
 			if _music_player != null:
 				_music_player.pitch_scale = 1.0
-			PlayMusic("chase_music")
+			PlayMusic("chase")
 		)
 	else:
 		_current_music_state = "stop"
 		if _music_player != null:
 			_music_player.pitch_scale = 1.0
-		PlayMusic("chase_music")
+		PlayMusic("chase")
 
 
 func SetChaseMusicUrgency(urgency: float) -> void:
@@ -728,7 +724,7 @@ func StopAllMusic() -> void:
 
 
 func EnterPuzzleMusic() -> void:
-	if _current_music_state == "chase":
+	if _current_music_state in ["chase", "chase_music"]:
 		return
 	if _current_music_state != "puzzle":
 		_pre_puzzle_music_state = _current_music_state

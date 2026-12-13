@@ -31,7 +31,7 @@ var _picking_up: bool = false
 var _light_panel: LightTorchPanel
 var _pending_fly_from: Vector2 = Vector2.ZERO
 var _pending_complete: bool = false
-var _crackle_timer: float = 1.2
+var _fp_loop_active: bool = false
 var _cart: CharacterBody2D
 var _cart_sprite: Sprite2D
 var _cart_outline: Line2D
@@ -157,6 +157,25 @@ func _ready() -> void:
 
 	if _backdrop != null:
 		_backdrop.queue_redraw()
+	_sync_fireplace_loop()
+
+
+func _exit_tree() -> void:
+	_fp_loop_active = false
+	var am := get_node_or_null("/root/AudioManager")
+	if am != null and am.has_method("StopLoopSFX"):
+		am.StopLoopSFX("world", "fire_crackle")
+
+
+func _sync_fireplace_loop() -> void:
+	var am := get_node_or_null("/root/AudioManager")
+	if am == null:
+		return
+	var target_vol := -11.5 if (_modal_open or bool(am.get("_tension_mode"))) else -4.5
+	if not _fp_loop_active and am.has_method("PlayLoopSFX"):
+		_fp_loop_active = am.PlayLoopSFX("world", "fire_crackle", target_vol)
+	elif _fp_loop_active and am.has_method("SetLoopSFXVolume"):
+		am.SetLoopSFXVolume("world", "fire_crackle", target_vol)
 
 
 func _jump_to_cupboard_box() -> void:
@@ -261,11 +280,7 @@ func _process(delta: float) -> void:
 	if _backdrop != null:
 		_backdrop.queue_redraw()
 
-	if not _modal_open:
-		_crackle_timer -= dt
-		if _crackle_timer <= 0.0:
-			_crackle_timer = 2.6
-			_play_sfx("world", "fire_crackle")
+	_sync_fireplace_loop()
 
 	if _world_torch != null and is_instance_valid(_world_torch) and _world_torch_mat != null and player != null:
 		var near := player.global_position.distance_to(_world_torch.global_position) <= 44.0
