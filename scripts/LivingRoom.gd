@@ -8,12 +8,12 @@ const FIREPLACE_POS := Vector2(320.0, 152.0)
 const FIREPLACE_INTERACT_POS := Vector2(320.0, 166.0)
 const TORCH_PICKUP_POS := Vector2(284.0, 162.0)
 const CART_TEXTURE_PATH := "res://assets/living/cart.png"
-const CART_SIZE := Vector2(56.0, 68.0)
-const CART_HEIGHT := 68.0
+const CART_SIZE := Vector2(44.0, 52.0)
+const CART_HEIGHT := 52.0
 const CART_MOVE_RATIO := 0.6
 const CART_INTERACT_RADIUS := 42.0
 const CART_TARGET_POS := Vector2(512.0, 204.0)
-const CART_TARGET_SIZE := Vector2(68.0, 78.0)
+const CART_TARGET_SIZE := Vector2(62.0, 72.0)
 const CUPBOARD_INTERACT_POS := Vector2(512.0, 190.0)
 const BOX_CLICK_RECT := Rect2(482.0, 62.0, 42.0, 34.0)
 const CUPBOARD_CLICK_RECT := Rect2(484.0, 62.0, 56.0, 108.0)
@@ -254,7 +254,7 @@ func _process(delta: float) -> void:
 		if _grab_icon != null:
 			_grab_icon.visible = _cart_grabbed
 			_grab_icon.position.x = -14.0 if player.sprite.flip_h else 14.0
-		if on_cart:
+		if on_cart or _cart_jumping:
 			player.z_index = _cart.z_index + 1
 
 	if _cupboard_box_mat != null:
@@ -342,7 +342,7 @@ func _setup_cart() -> void:
 	var shadow := Sprite2D.new()
 	shadow.name = "ContactShadow"
 	shadow.z_index = -2
-	shadow.texture = Player._create_oval_shadow_tex(48, 10, 0.2)
+	shadow.texture = Player._create_oval_shadow_tex(38, 9, 0.22)
 	shadow.position = Vector2(0.0, 1.0)
 	_cart.add_child(shadow)
 
@@ -363,10 +363,10 @@ func _setup_cart() -> void:
 		var frame := Line2D.new()
 		frame.name = "CartFrame"
 		frame.points = PackedVector2Array([
-			Vector2(-27.0, -CART_SIZE.y + 3.0),
-			Vector2(27.0, -CART_SIZE.y + 3.0),
-			Vector2(27.0, -5.0),
-			Vector2(-27.0, -5.0),
+			Vector2(-21.0, -CART_SIZE.y + 3.0),
+			Vector2(21.0, -CART_SIZE.y + 3.0),
+			Vector2(21.0, -5.0),
+			Vector2(-21.0, -5.0),
 		])
 		frame.closed = true
 		frame.width = 2.0
@@ -374,13 +374,13 @@ func _setup_cart() -> void:
 		frame.z_index = 1
 		_cart.add_child(frame)
 
-	for wheel_x in [-19.0, 19.0]:
+	for wheel_x in [-14.0, 14.0]:
 		var wheel := Polygon2D.new()
 		wheel.position = Vector2(wheel_x, -2.0)
 		var wheel_points := PackedVector2Array()
 		for i in range(12):
 			var angle := TAU * float(i) / 12.0
-			wheel_points.append(Vector2(cos(angle), sin(angle)) * 4.0)
+			wheel_points.append(Vector2(cos(angle), sin(angle)) * 3.5)
 		wheel.polygon = wheel_points
 		wheel.color = Color("#38271e")
 		wheel.z_index = 2
@@ -389,10 +389,10 @@ func _setup_cart() -> void:
 	_cart_outline = Line2D.new()
 	_cart_outline.name = "HighlightOutline"
 	_cart_outline.points = PackedVector2Array([
-		Vector2(-30.0, -CART_SIZE.y - 3.0),
-		Vector2(30.0, -CART_SIZE.y - 3.0),
-		Vector2(30.0, 3.0),
-		Vector2(-30.0, 3.0),
+		Vector2(-24.0, -CART_SIZE.y - 2.0),
+		Vector2(24.0, -CART_SIZE.y - 2.0),
+		Vector2(24.0, 3.0),
+		Vector2(-24.0, 3.0),
 	])
 	_cart_outline.closed = true
 	_cart_outline.width = 1.5
@@ -402,7 +402,7 @@ func _setup_cart() -> void:
 	_cart.add_child(_cart_outline)
 
 	var cart_shape := RectangleShape2D.new()
-	cart_shape.size = Vector2(40.0, 8.0)
+	cart_shape.size = Vector2(32.0, 8.0)
 	var cart_collision := CollisionShape2D.new()
 	cart_collision.name = "BaseCollision"
 	cart_collision.shape = cart_shape

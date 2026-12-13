@@ -38,6 +38,7 @@ var facing_angle: float = PI
 var movement_locked: bool = false
 var movement_speed_scale: float = 1.0
 var visual_height_offset: float = 0.0
+var _hop_height_offset: float = 0.0
 var is_hopping: bool = false
 var is_stumbling: bool = false
 var _hop_timer: float = 0.0
@@ -151,19 +152,19 @@ func _physics_process(delta: float) -> void:
 	if is_hopping:
 		_hop_timer += dt
 		var p := clampf(_hop_timer / 0.30, 0.0, 1.0)
-		visual_height_offset = -roundf(14.0 * sin(PI * p))
+		_hop_height_offset = -roundf(14.0 * sin(PI * p))
 		if shadow_sprite != null:
 			var sc := lerpf(1.0, 0.72, sin(PI * p))
 			shadow_sprite.scale = Vector2(sc, sc)
 		if _hop_timer >= 0.30:
 			is_hopping = false
-			visual_height_offset = 0.0
+			_hop_height_offset = 0.0
 			if shadow_sprite != null:
 				shadow_sprite.scale = Vector2.ONE
 			collision_mask = 1 | 8
 			_check_landing_stumble()
 	else:
-		visual_height_offset = 0.0
+		_hop_height_offset = 0.0
 
 	if _stumble_timer > 0.0:
 		_stumble_timer = maxf(0.0, _stumble_timer - dt)
@@ -214,11 +215,11 @@ func _physics_process(delta: float) -> void:
 		bob = -roundf(absf(sin(_walk_time * 12.0)) * 2.0)
 	else:
 		bob = -1.0 if sin(_idle_time * 2.4) > 0.3 else 0.0
-	sprite.position.y = _base_sprite_y + bob + visual_height_offset
+	sprite.position.y = _base_sprite_y + bob + visual_height_offset + _hop_height_offset
 
 	# Sync eye overlay position with the body sprite
 	if eye_overlay:
-		eye_overlay.position.y = _base_sprite_y + bob + visual_height_offset
+		eye_overlay.position.y = _base_sprite_y + bob + visual_height_offset + _hop_height_offset
 
 	if cone_light and cone_light.enabled:
 		cone_light.rotation = lerp_angle(cone_light.rotation, facing_angle, minf(1.0, dt * 16.0))
@@ -300,7 +301,7 @@ func _update_held_torch_visual(bob: float) -> void:
 	if held_torch == null or not held_torch.visible:
 		return
 	_update_held_torch_transform()
-	held_torch.position.y = -28.0 + bob + visual_height_offset
+	held_torch.position.y = -28.0 + bob + visual_height_offset + _hop_height_offset
 	if torch_light != null:
 		torch_light.position = held_torch.position + Vector2(0.0, -8.0)
 
@@ -371,6 +372,7 @@ func _blink_lid_fraction() -> float:
 func _setup_eye_overlay() -> void:
 	if eye_overlay == null:
 		return
+	eye_overlay.z_index = 0
 	eye_overlay.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	eye_overlay.flip_h = sprite.flip_h
 	eye_overlay.texture = _build_eye_overlay(_current_emotion, 0.0)
