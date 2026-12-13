@@ -548,6 +548,14 @@ func set_pause_menu(show_menu: bool) -> void:
 
 
 func trigger_debug_b_chase() -> void:
+	_prepare_debug_chase_state("bedroom", "chase_debug_b")
+
+
+func trigger_debug_l_last_escape() -> void:
+	_prepare_debug_chase_state("kitchen", "chase_debug_last_escape")
+
+
+func _prepare_debug_chase_state(target_room: String, tag: String) -> void:
 	var gs := _gs()
 	if gs == null:
 		return
@@ -555,6 +563,7 @@ func trigger_debug_b_chase() -> void:
 	if flk != null and flk.has_method("stop_flicker"):
 		flk.call("stop_flicker", 0.0)
 	_reset_all_overlays()
+	_state = State.IDLE
 
 	gs.lamp_puzzle_solved = true
 	gs.sink_fixed = true
@@ -579,7 +588,7 @@ func trigger_debug_b_chase() -> void:
 	gs.set_story_step(11)
 	gs.add_item("golden_key")
 	gs.set_held_item("golden_key")
-	gs.change_room("bedroom", "chase_debug_b")
+	gs.change_room(target_room, tag)
 
 
 func _on_chase_ready() -> void:
@@ -698,6 +707,25 @@ func on_room_entered(room: Node) -> void:
 		if room.get("cat") != null:
 			(room.get("cat") as Node2D).global_position = Vector2(246.0, 200.0)
 		call_deferred("_trigger_chase_signal_after_enter")
+		return
+	if String(gs.spawn_tag) == "chase_debug_last_escape" and String(room.get("room_id")) == "kitchen":
+		gs.spawn_tag = ""
+		var start_k := Vector2(544.0, 158.0)
+		if room.get("cat") != null:
+			(room.get("cat") as Node2D).global_position = Vector2(512.0, 168.0)
+		_checkpoint = {
+			"room_id": "kitchen",
+			"player_pos": start_k,
+			"story_step": int(gs.story_step),
+			"inventory": gs.inventory.duplicate(),
+			"held_item": String(gs.held_item),
+		}
+		_start_chase_run_state(room, start_k, false)
+		_cp_pos = Vector2(220.0, 194.0)
+		_breadcrumbs["kitchen"] = [Vector2(382.0, 224.0), Vector2(474.0, 224.0), Vector2(544.0, 158.0)]
+		if _cp_node != null and is_instance_valid(_cp_node):
+			_cp_node.global_position = _cp_pos
+		gs.set_objective("ESCAPE! Unlock the kitchen door with the Golden Key!")
 		return
 	if String(gs.spawn_tag) == "chase_retry" and String(room.get("room_id")) == String(_checkpoint.get("room_id", "bedroom")):
 		gs.spawn_tag = ""

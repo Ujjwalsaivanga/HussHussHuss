@@ -1399,6 +1399,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif fc != null:
 				fc.trigger_debug_b_chase()
 			return
+		if event.keycode == KEY_L:
+			if fc != null:
+				fc.trigger_debug_l_last_escape()
+			return
 		if event.keycode == KEY_I:
 			_toggle_bag_panel()
 			return
