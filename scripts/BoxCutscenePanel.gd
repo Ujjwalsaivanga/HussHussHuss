@@ -115,7 +115,7 @@ func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
 	_t += dt
 
-	if _phase == Phase.RISING and _t >= 0.70:
+	if _phase == Phase.RISING and _t >= 0.90:
 		_phase = Phase.OPENING
 		if not _opened_sfx_fired:
 			_opened_sfx_fired = true
@@ -124,17 +124,19 @@ func _process(delta: float) -> void:
 				sa.on_box_open()
 			_body_lbl.text = "The latch unhooks with a soft click..."
 
-	if _phase == Phase.OPENING and _t >= 1.18 and not _note_sfx_fired:
+	if _phase == Phase.OPENING and _t >= 1.90 and not _note_sfx_fired:
 		_note_sfx_fired = true
 		var sa := get_node_or_null("/root/StoryAudio")
 		if sa != null and sa.has_method("on_chit_revealed"):
 			sa.on_chit_revealed()
+		_body_lbl.add_theme_font_size_override("font_size", 11)
+		_body_lbl.add_theme_color_override("font_color", Color("#ffe49a"))
 		_body_lbl.text = "A folded note inside: 'Every small weight shifts something unseen...'"
 
-	if _phase == Phase.OPENING and _t >= 2.55:
+	if _phase == Phase.OPENING and _t >= 5.70:
 		_enter_alert_phase()
 
-	if _phase == Phase.ALERT and not _can_dismiss and _t >= 3.05:
+	if _phase == Phase.ALERT and not _can_dismiss and _t >= 6.20:
 		_can_dismiss = true
 		_continue_btn.visible = true
 
@@ -152,6 +154,8 @@ func _enter_alert_phase() -> void:
 	_card_style.border_color = Color(0.45, 0.84, 1.0, 0.96)
 	_title_lbl.add_theme_color_override("font_color", Color("#7be0ff"))
 	_title_lbl.text = "WATER LEAK IN THE KITCHEN SINK!"
+	_body_lbl.add_theme_font_size_override("font_size", 10)
+	_body_lbl.add_theme_color_override("font_color", Color(0.95, 0.92, 0.86))
 	_body_lbl.text = "A loud pipe burst rattles the house — water is flooding out of the Kitchen sink!\nHead to the Kitchen and click the sink to fix the leak."
 
 	var jolt := create_tween().set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
@@ -245,7 +249,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func force_complete_for_test() -> void:
-	_t = 3.2
+	_t = 6.6
 	_opened_sfx_fired = true
 	_note_sfx_fired = true
 	if not _alert_fired:
