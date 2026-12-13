@@ -638,17 +638,16 @@ func on_room_entered(room: Node) -> void:
 	var gs := _gs()
 	if gs == null or room == null:
 		return
-	if String(gs.spawn_tag) == "chase_debug_b":
+	if String(gs.spawn_tag) == "chase_debug_b" and String(room.get("room_id")) == "bedroom":
 		gs.spawn_tag = ""
-		if String(room.get("room_id")) == "bedroom":
-			var pl := room.get("player") as Node2D
-			if pl != null:
-				pl.global_position = Vector2(276.0, 188.0)
-			if room.get("cat") != null:
-				(room.get("cat") as Node2D).global_position = Vector2(246.0, 200.0)
-			call_deferred("_trigger_chase_signal_after_enter")
-			return
-	if String(gs.spawn_tag) == "chase_retry":
+		var pl := room.get("player") as Node2D
+		if pl != null:
+			pl.global_position = Vector2(276.0, 188.0)
+		if room.get("cat") != null:
+			(room.get("cat") as Node2D).global_position = Vector2(246.0, 200.0)
+		call_deferred("_trigger_chase_signal_after_enter")
+		return
+	if String(gs.spawn_tag) == "chase_retry" and String(room.get("room_id")) == String(_checkpoint.get("room_id", "bedroom")):
 		gs.spawn_tag = ""
 		var start_p: Vector2 = _checkpoint.get("player_pos", Vector2(276.0, 188.0))
 		_start_chase_run_state(room, start_p, false)

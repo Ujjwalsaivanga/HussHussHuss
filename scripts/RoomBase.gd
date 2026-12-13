@@ -858,27 +858,6 @@ func _on_objective_changed(text: String) -> void:
 
 
 func _on_held_item_changed_hud(_item_id: String) -> void:
-	if player != null and player.has_method("set_story_step_refresh"):
-		pass
-	if room_id != "attic":
-		_hide_seek_modulate = CanvasModulate.new()
-		_hide_seek_modulate.name = "HideSeekModulate"
-		_hide_seek_modulate.color = Color.WHITE
-		add_child(_hide_seek_modulate)
-	var flk := get_node_or_null("/root/FlickerManager")
-	if flk != null and flk.has_method("register_flickerable"):
-		if _hide_seek_modulate != null:
-			flk.call("register_flickerable", _hide_seek_modulate, {"kind": "modulate", "room": room_id})
-		var dark_mod := get_node_or_null("DarknessModulate")
-		if dark_mod != null:
-			flk.call("register_flickerable", dark_mod, {"kind": "modulate", "room": room_id})
-	var hs := HideAndSeekController.get_or_create(get_tree())
-	if hs != null:
-		hs.call_deferred("on_room_entered", self)
-	var fc := FinalChaseController.get_or_create(get_tree())
-	if fc != null:
-		fc.call_deferred("on_room_entered", self)
-
 	_refresh_inventory_slot()
 
 
