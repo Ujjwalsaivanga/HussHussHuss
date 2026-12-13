@@ -558,9 +558,10 @@ func _on_dreamcatcher_claimed(screen_pos: Vector2) -> void:
 		gs.board_solved = true
 		gs.dreamcatcher_collected = true
 		gs.add_item("dreamcatcher_broken")
+		gs.add_item("cloth_riddle")
 		gs.set_held_item("dreamcatcher_broken")
 		gs.set_story_step(maxi(7, int(gs.story_step)))
-		gs.set_objective("Something is missing from the dreamcatcher. Search the house.")
+		gs.set_objective("Something is missing from the dreamcatcher. Follow the riddle.")
 	if _notice_hook_node != null:
 		_notice_hook_node.queue_redraw()
 	var dc_tex := Player._load_tex("res://assets/bedroom/dreamcatcher.png")
@@ -570,7 +571,8 @@ func _on_dreamcatcher_claimed(screen_pos: Vector2) -> void:
 		_play_sfx("ui", "success")
 		var gs_after := _get_game_state()
 		if gs_after != null:
-			gs_after.say("Girl", "It's beautiful. But something's missing from it.")
+			gs_after.say("Dreamcatcher Riddle", String(gs_after.get("DREAMCATCHER_CLOTH_RIDDLE_TEXT")))
+			call_deferred("_open_item_inspect_modal", "cloth_riddle")
 	, Vector2(0.035, 0.035))
 
 

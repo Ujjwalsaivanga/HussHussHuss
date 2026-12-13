@@ -170,7 +170,9 @@ func _physics_process(delta: float) -> void:
 		_stumble_timer = maxf(0.0, _stumble_timer - dt)
 		is_stumbling = _stumble_timer > 0.0
 
-	var eff_speed_scale := movement_speed_scale * (0.28 if is_stumbling else 1.0)
+	var gs_spd := get_node_or_null("/root/GameState")
+	var user_speed := float(gs_spd.get("player_speed_multiplier")) if gs_spd != null else 1.0
+	var eff_speed_scale := movement_speed_scale * user_speed * (0.28 if is_stumbling else 1.0)
 	var input_vec := Vector2.ZERO if movement_locked else _read_move_input()
 	if input_vec.length_squared() > 0.0:
 		input_vec = input_vec.normalized()

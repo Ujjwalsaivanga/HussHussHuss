@@ -253,7 +253,9 @@ func _setup_kitchen_tasks() -> void:
 				if not bool(gs.board_solved) and not bool(gs.dreamcatcher_collected):
 					gs.set_objective("Find the picture wall in the bedroom.")
 				elif bool(gs.dreamcatcher_collected) and not bool(gs.code_paper_found):
-					gs.set_objective("Something is missing from the dreamcatcher. Search the house.")
+					gs.set_objective("Something is missing from the dreamcatcher. Follow the riddle.")
+					if not bool(gs.cloth_pulled) and not in_hide_seek:
+						call_deferred("_show_dialogue", "Dreamcatcher Riddle", String(gs.get("DREAMCATCHER_CLOTH_RIDDLE_TEXT")))
 				elif bool(gs.code_paper_found):
 					gs.set_objective("Open the suitcase in the bedroom.")
 		elif int(gs.story_step) >= 4 and not in_hide_seek and not bool(gs.hide_seek_done):
@@ -743,6 +745,7 @@ func _on_cloth_pulled() -> void:
 	var gs := _get_game_state()
 	if gs != null:
 		gs.cloth_pulled = true
+		gs.remove_item("cloth_riddle")
 	if _cloth_sprite != null:
 		_cloth_sprite.visible = false
 	if _paper_sprite != null and _is_revealed_paper_available():

@@ -1438,7 +1438,7 @@ func _finish_to_attic() -> void:
 		gs.story_step = 0
 		gs.current_room = "attic"
 		gs.spawn_tag = ""
-		gs.set_objective("Explore the attic.")
+		gs.set_objective("Find a way to light up the dark attic.")
 	var sa := get_node_or_null("/root/StoryAudio")
 	if sa != null and sa.has_method("on_game_start"):
 		sa.on_game_start()

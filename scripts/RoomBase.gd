@@ -984,6 +984,8 @@ func _get_item_display_name(item_id: String) -> String:
 			return "Crimson Tassel"
 		"wet_note":
 			return "Wet Note"
+		"cloth_riddle":
+			return "Dreamcatcher Riddle"
 		"box_riddle":
 			return "Box Riddle"
 		"moms_box":
@@ -1015,7 +1017,7 @@ func _get_item_icon_tex(item_id: String) -> Texture2D:
 			return _inv_tex_tassel
 		"moms_box":
 			return _inv_tex_box
-		"wet_note", "code_paper", "sink_note", "chit_riddle", "box_riddle":
+		"wet_note", "code_paper", "sink_note", "chit_riddle", "box_riddle", "cloth_riddle":
 			return _inv_tex_chit
 		"torch_lit":
 			return _inv_tex_4
@@ -1217,6 +1219,13 @@ func _get_note_riddle_info(kind: String) -> Dictionary:
 				"title": "Fridge Note",
 				"text": String(gs.get("SINK_NOTE_TEXT")) if gs != null else "",
 				"ink": Color("#243040"),
+				"stain": false,
+			}
+		"cloth_riddle":
+			return {
+				"title": "Dreamcatcher Riddle",
+				"text": String(gs.get("DREAMCATCHER_CLOTH_RIDDLE_TEXT")) if gs != null else "",
+				"ink": Color("#2a1e24"),
 				"stain": false,
 			}
 		"dreamcatcher_riddle":

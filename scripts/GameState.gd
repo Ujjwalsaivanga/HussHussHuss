@@ -18,6 +18,7 @@ const WET_NOTE_TEXT := "Look behind the memories you pinned beside your bed.\nTw
 const SINK_NOTE_TEXT := "Hot rises, so Red looks to the sky.\nCold sinks, so Blue looks to the ground.\nGreen goes with the flow,\nand the flow runs to the right."
 const CODE_PAPER_TEXT := "Seven, three, nine, two —\nfour inked digits hidden beneath the blue-checkered cloth.\nCarry me upstairs to the case that has travelled far.\n7392 opens the lock."
 const DREAMCATCHER_RIDDLE_TEXT := "The glass is shattered, the cage is bare,\nSomething unseen now walks the air.\nHang the woven charm upon your bedroom wall—\nBefore the shadow claims the hall."
+const DREAMCATCHER_CLOTH_RIDDLE_TEXT := "You hold the charm, though a thread is gone—\nSeek the room where morning breaks at dawn.\nA blue-checked cloth lies flat and neat,\nLift its corner for a hidden sheet."
 
 const ROOM_SCENES := {
 	"attic": "res://scenes/Attic.tscn",
@@ -65,6 +66,8 @@ var chase_done: bool = false
 var game_complete: bool = false
 var chase_fail_count: int = 0
 var reduce_shake_and_flicker: bool = false
+var audio_muted: bool = false
+var player_speed_multiplier: float = 1.0
 var hide_seek_started: bool = false
 var hide_seek_active: bool = false
 var hide_seek_phase: int = 0
@@ -75,7 +78,7 @@ var hide_seek_triggered_events: Array[String] = []
 
 var inventory: Array[String] = []
 var held_item: String = ""
-var objective_text: String = "Explore the house."
+var objective_text: String = "Find a way to light up the dark attic."
 
 
 func is_gravity_flipped() -> bool:
@@ -147,19 +150,46 @@ const CHASE_SETTINGS_PATH := "user://chase_settings.cfg"
 
 func _ready() -> void:
 	load_chase_settings()
+	apply_audio_mute()
 
 
 func load_chase_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(CHASE_SETTINGS_PATH) == OK:
 		reduce_shake_and_flicker = bool(cfg.get_value("safety", "reduce_shake_and_flicker", false))
+		audio_muted = bool(cfg.get_value("settings", "audio_muted", false))
+		player_speed_multiplier = clampf(float(cfg.get_value("settings", "player_speed_multiplier", 1.0)), 0.6, 1.8)
+
+
+func _save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(CHASE_SETTINGS_PATH)
+	cfg.set_value("safety", "reduce_shake_and_flicker", reduce_shake_and_flicker)
+	cfg.set_value("settings", "audio_muted", audio_muted)
+	cfg.set_value("settings", "player_speed_multiplier", player_speed_multiplier)
+	cfg.save(CHASE_SETTINGS_PATH)
 
 
 func set_reduce_shake_and_flicker(enabled: bool) -> void:
 	reduce_shake_and_flicker = enabled
-	var cfg := ConfigFile.new()
-	cfg.set_value("safety", "reduce_shake_and_flicker", enabled)
-	cfg.save(CHASE_SETTINGS_PATH)
+	_save_settings()
+
+
+func apply_audio_mute() -> void:
+	var idx := AudioServer.get_bus_index("Master")
+	if idx >= 0:
+		AudioServer.set_bus_mute(idx, audio_muted)
+
+
+func set_audio_muted(muted: bool) -> void:
+	audio_muted = muted
+	apply_audio_mute()
+	_save_settings()
+
+
+func set_player_speed_multiplier(mult: float) -> void:
+	player_speed_multiplier = clampf(mult, 0.6, 1.8)
+	_save_settings()
 
 
 func reset_all_for_replay() -> void:
@@ -208,7 +238,7 @@ func reset_all_for_replay() -> void:
 	hide_seek_triggered_events.clear()
 	inventory.clear()
 	held_item = ""
-	objective_text = "Explore the house."
+	objective_text = "Find a way to light up the dark attic."
 	inventory_changed.emit()
 	held_item_changed.emit("")
 	objective_changed.emit(objective_text)
