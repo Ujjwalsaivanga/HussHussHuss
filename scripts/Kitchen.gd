@@ -9,6 +9,7 @@ const CLOTH_INTERACT_POS := Vector2(414.0, 206.0)
 const BACK_DOOR_POS := Vector2(576.0, 148.0)
 const INTERACT_RADIUS := 64.0
 const PAPER_POS := CLOTH_POS
+const WET_NOTE_POS := Vector2(478.0, 158.0)
 const PUDDLE_POS := Vector2(478.0, 190.0)
 const HIDE_SPOT_POS := Vector2(92.0, 178.0)
 const HIDE_SPOT_RADIUS := 42.0
@@ -18,6 +19,7 @@ var _sink_sprite: Sprite2D
 var _fridge_sprite: Sprite2D
 var _cloth_sprite: Sprite2D
 var _paper_sprite: Sprite2D
+var _wet_note_sprite: Sprite2D
 var _water_fx: Node2D
 var _puddle_fx: Node2D
 var _chit_glow_fx: Node2D
@@ -176,6 +178,21 @@ func _setup_kitchen_tasks() -> void:
 	_paper_sprite.visible = false
 	room_world.add_child(_paper_sprite)
 
+	_wet_note_sprite = Sprite2D.new()
+	_wet_note_sprite.name = "SinkWetNote"
+	_wet_note_sprite.texture = Player._load_tex("res://assets/attic/chit.png")
+	if _wet_note_sprite.texture == null:
+		_wet_note_sprite.texture = Player._create_placeholder_tex(48, 44, Color("#b9d8ee"))
+	_wet_note_sprite.position = WET_NOTE_POS
+	_wet_note_sprite.scale = Vector2(0.32, 0.32)
+	_wet_note_sprite.modulate = Color("#c8ecff")
+	_wet_note_sprite.z_as_relative = false
+	_wet_note_sprite.z_index = 178
+	_wet_note_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_wet_note_sprite.material = _make_outline_mat()
+	_wet_note_sprite.visible = false
+	room_world.add_child(_wet_note_sprite)
+
 	_chit_glow_fx = Node2D.new()
 	_chit_glow_fx.name = "ChitGlowEffects"
 	_chit_glow_fx.z_as_relative = false
@@ -244,6 +261,8 @@ func _setup_kitchen_tasks() -> void:
 		if bool(gs.cloth_pulled):
 			_cloth_sprite.visible = false
 			_paper_sprite.visible = not bool(gs.code_paper_found)
+		if _wet_note_sprite != null:
+			_wet_note_sprite.visible = _is_wet_note_available()
 		if not _is_sink_fixed() and not in_hide_seek and ResourceLoader.exists("res://assets/audio/sfx/world/sink_leak.wav"):
 			_play_sfx("world", "sink_leak")
 
@@ -283,15 +302,22 @@ func _process(delta: float) -> void:
 		var pulse := 0.32 + 0.03 * sin(t * 5.0)
 		_paper_sprite.scale = Vector2(pulse, pulse)
 		_paper_sprite.position.y = PAPER_POS.y - 2.0 + sin(t * 4.0) * 1.5
+	if _wet_note_sprite != null and _wet_note_sprite.visible:
+		var wpulse := 0.32 + 0.025 * sin(t * 4.5)
+		_wet_note_sprite.scale = Vector2(wpulse, wpulse)
+		_wet_note_sprite.position.y = WET_NOTE_POS.y + sin(t * 3.5) * 1.2
 
 	if player != null and not _modal_open:
 		var has_dialogue := _dialogue_panel != null and _dialogue_panel.visible
 		var near_sink := not _is_sink_fixed() and _is_near(SINK_INTERACT_POS)
+		var near_wet_note := _is_wet_note_available() and _is_near(SINK_INTERACT_POS)
 		var near_fridge := _is_near(FRIDGE_NOTE_POS)
 		var near_cloth := _can_use_cloth() and _is_near(CLOTH_INTERACT_POS)
 		var near_paper := _is_revealed_paper_available() and _is_near(CLOTH_INTERACT_POS)
 		if _sink_outline != null:
 			_sink_outline.set_shader_parameter("outline_alpha", 1.0 if near_sink and not has_dialogue else 0.0)
+		if _wet_note_sprite != null and _wet_note_sprite.material is ShaderMaterial:
+			(_wet_note_sprite.material as ShaderMaterial).set_shader_parameter("outline_alpha", 1.0 if near_wet_note and not has_dialogue else 0.0)
 		if _fridge_outline != null:
 			_fridge_outline.set_shader_parameter("outline_alpha", 1.0 if near_fridge and not has_dialogue else 0.0)
 		if _cloth_outline != null:
@@ -396,6 +422,11 @@ func _is_revealed_paper_available() -> bool:
 	return gs != null and bool(gs.cloth_pulled) and not bool(gs.code_paper_found)
 
 
+func _is_wet_note_available() -> bool:
+	var gs := _get_game_state()
+	return gs != null and bool(gs.sink_fixed) and not bool(gs.wet_note_found)
+
+
 func _is_near(local_pos: Vector2) -> bool:
 	if player == null or room_world == null:
 		return false
@@ -414,6 +445,8 @@ func _get_room_interactable() -> Dictionary:
 		return {}
 	if not _is_sink_fixed() and _is_near(SINK_INTERACT_POS):
 		return {"type": "sink", "label": "E: inspect the leaking sink"}
+	if _is_wet_note_available() and _is_near(SINK_INTERACT_POS):
+		return {"type": "wet_note", "label": "E: pick up the wet note"}
 	if _is_near(FRIDGE_NOTE_POS):
 		return {"type": "fridge_note", "label": "E: read the H2O note"}
 	if _is_revealed_paper_available() and _is_near(CLOTH_INTERACT_POS):
@@ -431,6 +464,8 @@ func _on_room_interact(data: Dictionary) -> void:
 				fc.begin_escape_door_unlock(self)
 		"sink":
 			_open_sink_panel()
+		"wet_note":
+			_collect_wet_note()
 		"fridge_note":
 			_open_note_panel()
 		"cloth":
@@ -479,8 +514,15 @@ func _on_room_click_custom(room_local_pos: Vector2) -> bool:
 		return true
 	var gs := _get_game_state()
 	var sink_rect := Rect2(SINK_SPRITE_POS - Vector2(30.0, 24.0), Vector2(60.0, 48.0))
+	var wet_note_rect := Rect2(WET_NOTE_POS - Vector2(18.0, 16.0), Vector2(36.0, 32.0))
 	var note_rect := Rect2(FRIDGE_NOTE_POS - Vector2(18.0, 15.0), Vector2(36.0, 30.0))
 	var cloth_rect := Rect2(CLOTH_POS - Vector2(27.0, 11.0), Vector2(54.0, 22.0))
+	if wet_note_rect.has_point(room_local_pos) and _is_wet_note_available():
+		if _is_near(SINK_INTERACT_POS):
+			_collect_wet_note()
+		elif gs != null:
+			gs.say("Girl", "I should get closer to the sink.")
+		return true
 	if cloth_rect.has_point(room_local_pos) and _is_revealed_paper_available():
 		if _is_near(CLOTH_INTERACT_POS):
 			_open_revealed_paper()
@@ -627,19 +669,44 @@ func _on_sink_task_completed() -> void:
 	if gs == null or bool(gs.sink_fixed):
 		return
 	gs.sink_fixed = true
-	gs.wet_note_found = true
-	gs.add_item("wet_note")
-	gs.set_held_item("wet_note")
 	gs.set_story_step(maxi(6, int(gs.story_step)))
-	if not bool(gs.board_solved):
-		gs.set_objective("Find the picture wall in the bedroom.")
-	else:
-		gs.set_objective("Something is missing from the dreamcatcher. Search the house.")
+	gs.set_objective("Pick up the wet note under the sink drain.")
+	if _wet_note_sprite != null:
+		_wet_note_sprite.visible = true
+		_wet_note_sprite.position = SINK_SPRITE_POS + Vector2(0.0, 10.0)
+		var pop := create_tween()
+		pop.tween_property(_wet_note_sprite, "position", WET_NOTE_POS, 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	_sink_fixed_pending = true
 	_puddle_dry_time = 0.0
 	_stop_loop_sfx("world", "sink_drip")
 	_stop_loop_sfx("world", "water_gush")
 	_water_gush_playing = false
+
+
+func _collect_wet_note() -> void:
+	var gs := _get_game_state()
+	if gs == null or not _is_wet_note_available():
+		return
+	gs.wet_note_found = true
+	var screen_pos := _wet_note_sprite.get_global_transform_with_canvas().origin if _wet_note_sprite != null else Vector2(478.0, 158.0)
+	if _wet_note_sprite != null:
+		_wet_note_sprite.visible = false
+	var wet_tex := Player._load_tex("res://assets/attic/chit.png")
+	if wet_tex == null:
+		wet_tex = Player._create_placeholder_tex(48, 44, Color("#b9d8ee"))
+	_play_sfx("ui", "interact")
+	play_fly_to_inventory(screen_pos, wet_tex, Vector2(0.8, 0.8), func() -> void:
+		var gs_cb := _get_game_state()
+		if gs_cb != null:
+			gs_cb.add_item("wet_note")
+			gs_cb.set_held_item("wet_note")
+			if not bool(gs_cb.board_solved):
+				gs_cb.set_objective("Find the picture wall in the bedroom.")
+			else:
+				gs_cb.set_objective("Something is missing from the dreamcatcher. Search the house.")
+			gs_cb.say("Girl", "Picked up the wet note from under the drain.")
+		_play_sfx("ui", "success")
+	)
 
 
 func _on_leak_feedback_changed(correct_count: int) -> void:

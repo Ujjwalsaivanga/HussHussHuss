@@ -93,6 +93,8 @@ func _ready() -> void:
 		"window_curtains", "clock", "ceiling_lamp", "shelf_cat", "shelf_frame", "banner"
 	]:
 		var p: String = "res://assets/living/" + String(key) + ".png"
+		if key == "floor":
+			p = "res://assets/bedroom/room_empty.png"
 		var t := Player._load_tex(p)
 		if t == null:
 			_missing_assets.append(p)
@@ -907,7 +909,10 @@ func _draw_backdrop(canvas: Node2D) -> void:
 
 	var floor_t: Texture2D = _tex.get("floor", null)
 	if floor_t != null:
-		_draw_tiled_region(canvas, floor_t, FLOOR_RECT, Color.WHITE, 1.0)
+		var fw := float(floor_t.get_width())
+		var fh := float(floor_t.get_height())
+		var src := Rect2(20.0 / 640.0 * fw, 142.0 / 360.0 * fh, 600.0 / 640.0 * fw, 198.0 / 360.0 * fh)
+		canvas.draw_texture_rect_region(floor_t, FLOOR_RECT, src)
 	else:
 		canvas.draw_rect(FLOOR_RECT, Color("#6e4d37"))
 
