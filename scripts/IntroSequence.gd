@@ -126,6 +126,9 @@ var _dlg_chars_shown: float = 0.0
 
 var _prompt_pill: PanelContainer
 var _prompt_lbl: Label
+var _event_panel: PanelContainer
+var _event_lbl: Label
+var _event_hide_t: float = 0.0
 var _skip_btn: Button
 var _skip_ring: Control
 var _skip_held: bool = false
@@ -678,6 +681,38 @@ func _build_hud() -> void:
 	_title_lbl.text = "THE BUTTERFLY EFFECT"
 	_hud.add_child(_title_lbl)
 
+	# Bold top-center event callout announcing dramatic changes as they happen
+	_event_panel = PanelContainer.new()
+	_event_panel.position = Vector2(56.0, 26.0)
+	_event_panel.size = Vector2(528.0, 32.0)
+	_event_panel.pivot_offset = Vector2(264.0, 16.0)
+	_event_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_event_panel.visible = false
+	var es := StyleBoxFlat.new()
+	es.bg_color = Color(0.06, 0.04, 0.11, 0.88)
+	es.border_color = Color("#ffcf66")
+	es.set_border_width_all(2)
+	es.set_corner_radius_all(5)
+	_event_panel.add_theme_stylebox_override("panel", es)
+	_hud.add_child(_event_panel)
+
+	var bold_font := SystemFont.new()
+	bold_font.font_names = PackedStringArray(["Arial Black", "Helvetica Neue", "DejaVu Sans"])
+	bold_font.font_weight = 900
+
+	_event_lbl = Label.new()
+	_event_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_event_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_event_lbl.add_theme_font_override("font", bold_font)
+	_event_lbl.add_theme_font_size_override("font_size", 13)
+	_event_lbl.add_theme_color_override("font_color", Color("#ffe680"))
+	_event_lbl.add_theme_color_override("font_outline_color", Color("#080510"))
+	_event_lbl.add_theme_constant_override("outline_size", 4)
+	_event_lbl.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
+	_event_lbl.add_theme_constant_override("shadow_offset_x", 2)
+	_event_lbl.add_theme_constant_override("shadow_offset_y", 2)
+	_event_panel.add_child(_event_lbl)
+
 	# Prompt pill cleanly above the Pokemon dialogue window
 	_prompt_pill = PanelContainer.new()
 	_prompt_pill.position = Vector2(132.0, 248.0)
@@ -808,6 +843,23 @@ func _say(speaker: String, text: String) -> void:
 	_dlg_text_lbl.text = ""
 
 
+func _set_event_banner(text: String, accent: Color = Color("#ffe680"), hold_sec: float = 2.6) -> void:
+	if text.is_empty():
+		_event_panel.visible = false
+		_event_hide_t = 0.0
+		return
+	var sb := _event_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	if sb != null:
+		sb.border_color = accent
+	_event_lbl.add_theme_color_override("font_color", accent)
+	_event_lbl.text = text.to_upper()
+	_event_hide_t = hold_sec
+	_event_panel.visible = true
+	_event_panel.modulate.a = 1.0
+	_event_panel.scale = Vector2(1.14, 1.14)
+	create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).tween_property(_event_panel, "scale", Vector2.ONE, 0.22)
+
+
 func _show_emote(target: String, sym: String, duration: float = 0.9) -> void:
 	if target == "girl":
 		_girl_emote = sym
@@ -867,6 +919,7 @@ func _enter_beat(new_beat: int) -> void:
 	match _beat:
 		Beat.ESTABLISH:
 			_close_item_card()
+			_set_event_banner("")
 			_establish_spotted = false
 			_cam_zoom_target = 1.02
 			_cam_target_pos = Vector2(316.0, 180.0)
@@ -930,9 +983,11 @@ func _enter_beat(new_beat: int) -> void:
 			_show_emote("cat", "!!", 1.2)
 			if _tex.get("cat_scared") != null:
 				_cat_sprite.texture = _tex.get("cat_scared")
+			_set_event_banner("THE ENTIRE ROOM IS TILTING!", Color("#ffae6e"), 2.2)
 			_say("Girl", "Wait—everything in the bedroom is tilting with it! Hold on!")
 
 		Beat.FLOOR_SPLIT:
+			_set_event_banner("THE FLOORBOARDS ARE SPLITTING OPEN!", Color("#ff7272"), 1.6)
 			_say("Girl", "The floorboards are tearing apart beneath our feet—!")
 			var sa := get_node_or_null("/root/StoryAudio")
 			if sa != null and sa.has_method("on_floor_gives_way"):
@@ -942,6 +997,7 @@ func _enter_beat(new_beat: int) -> void:
 
 		Beat.FALLING:
 			_close_item_card()
+			_set_event_banner("FALLING INTO THE DARKNESS!", Color("#b5a8ff"), 1.7)
 			_cam_zoom_target = 1.04
 			_cam_target_pos = CENTER
 			_say("Girl", "Aaah—!")
@@ -955,16 +1011,18 @@ func _enter_beat(new_beat: int) -> void:
 
 		Beat.ATTIC_LANDING:
 			_switch_to_attic_visuals()
+			_play_sfx("world", "knock")
 			var sa := get_node_or_null("/root/StoryAudio")
-			if sa != null and sa.has_method("on_landing_thud"):
-				sa.on_landing_thud()
+			if sa != null and sa.has_method("on_floor_gives_way"):
+				sa.on_floor_gives_way()
 			_shake_t = 0.45
-			_shake_amp = 4.5
+			_shake_amp = 4.2
 			_spawn_landing_dust()
 			_show_emote("girl", "...", 0.9)
 			_show_emote("cat", "?", 1.1)
 			_cam_zoom_target = 1.32
 			_cam_target_pos = Vector2(444.0, 186.0)
+			_set_event_banner("LANDED IN THE ABANDONED ATTIC!", Color("#ffe08a"), 2.1)
 			_say("Girl", "Oof... Did we fall into the abandoned attic?")
 
 		Beat.ATTIC_REVEAL:
@@ -973,6 +1031,7 @@ func _enter_beat(new_beat: int) -> void:
 			_attic_flip_rumble_done = false
 			_attic_slam_done = false
 			_show_emote("girl", "!!", 1.2)
+			_set_event_banner("GRAVITY JUST FLIPPED UPSIDE DOWN!", Color("#7ee8ff"), 3.2)
 			_say("Girl", "Wait... gravity just flipped—the whole attic is upside down!")
 
 		Beat.DONE:
@@ -1086,6 +1145,13 @@ func _process(delta: float) -> void:
 			skip_intro()
 			return
 
+	if _event_hide_t > 0.0:
+		_event_hide_t -= dt
+		if _event_hide_t <= 0.0:
+			_event_panel.visible = false
+		elif _event_hide_t < 0.35:
+			_event_panel.modulate.a = clampf(_event_hide_t / 0.35, 0.0, 1.0)
+
 	# Typewriter text progression + bouncing cursor
 	if _dlg_chars_shown < float(_dlg_full_text.length()):
 		_dlg_chars_shown = minf(_dlg_chars_shown + dt * 58.0, float(_dlg_full_text.length()))
@@ -1180,6 +1246,7 @@ func _process(delta: float) -> void:
 					if sa != null and sa.has_method("on_chit_revealed"):
 						sa.on_chit_revealed()
 					_show_emote("cat", "?", 0.9)
+					_set_event_banner("GLASS MINIATURE REVEALED!", Color("#ffe680"), 2.2)
 					_say("Girl", "It's a glass miniature of my exact bedroom!")
 			if _beat_t >= T_PULL_AND_OPEN:
 				_enter_beat(Beat.WAIT_TILT_MINI)
@@ -1192,15 +1259,20 @@ func _process(delta: float) -> void:
 				_say("Girl", "I let go already—!")
 			if _card_t >= 1.18 and not _card_tilt_sfx_done:
 				_card_tilt_sfx_done = true
+				var am := get_node_or_null("/root/AudioManager")
+				if am != null and am.has_method("PlayMusic"):
+					am.PlayMusic("dramatic")
 				var sa := get_node_or_null("/root/StoryAudio")
 				if sa != null and sa.has_method("on_miniature_tilt"):
 					sa.on_miniature_tilt()
+				_play_sfx("story", "chit_shimmer")
 				_card_style.bg_color = Color("#202542")
 				_card_style.border_color = Color("#84d6ff")
 				_card_title.add_theme_color_override("font_color", Color("#cdeeff"))
 				_card_title.text = "IT MOVED ON ITS OWN?!"
-				_shake_t = 0.45
-				_shake_amp = 3.5
+				_shake_t = 0.55
+				_shake_amp = 4.5
+				_set_event_banner("THE MINIATURE MOVED ON ITS OWN!", Color("#7ee8ff"), 2.4)
 				_say("Girl", "Why did it tilt completely on its own?!")
 			if _beat_t >= T_MINI_SELF_TILT:
 				_enter_beat(Beat.WORLD_TILT)
@@ -1262,8 +1334,8 @@ func _process(delta: float) -> void:
 			if not _attic_slam_done and _beat_t >= 2.10:
 				_attic_slam_done = true
 				var sa := get_node_or_null("/root/StoryAudio")
-				if sa != null and sa.has_method("on_landing_thud"):
-					sa.on_landing_thud()
+				if sa != null and sa.has_method("on_gravity_restored"):
+					sa.on_gravity_restored()
 				_shake_t = 0.72
 				_shake_amp = 7.5
 				_spawn_landing_dust()

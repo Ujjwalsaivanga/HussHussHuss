@@ -71,8 +71,15 @@ func _run_checks() -> void:
 	var saw_world_tilt := false
 	var saw_attic := false
 	var saw_end_shake := false
+	var saw_dramatic_music := false
+	var saw_bold_banner := false
+	var am := root.get_node_or_null("AudioManager")
 	for _i in range(150):
 		await create_timer(0.1).timeout
+		if intro._event_panel.visible and not intro._event_lbl.text.is_empty():
+			saw_bold_banner = true
+		if am != null and String(am._current_music_state) == "dramatic":
+			saw_dramatic_music = true
 		if intro._beat == IntroScript.Beat.WORLD_TILT:
 			saw_world_tilt = true
 		elif intro._beat == IntroScript.Beat.ATTIC_LANDING or intro._beat == IntroScript.Beat.ATTIC_REVEAL:
@@ -85,6 +92,8 @@ func _run_checks() -> void:
 	_assert(saw_world_tilt, "Should enter WORLD_TILT during Act 3")
 	_assert(saw_attic, "Should enter Attic reveal/landing during Act 4")
 	_assert(saw_end_shake, "Should trigger strong camera/UI shake during final ATTIC_REVEAL")
+	_assert(saw_dramatic_music, "Should switch to intense 'dramatic' music when miniature moves")
+	_assert(saw_bold_banner, "Should display bold transition text banners during events")
 	_assert(intro._beat == IntroScript.Beat.DONE, "Should finish in DONE, got %s" % str(intro._beat))
 	_assert(intro._attic_pivot.scale.y < -0.95, "Attic final orientation should match upside-down Attic.tscn")
 

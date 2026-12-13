@@ -6,7 +6,8 @@
 
 | Asset Path | Creator / Source | License | Notes |
 | --- | --- | --- | --- |
-| `assets/audio/music/calm.ogg` | _User-supplied_ | _TBD_ | Early-game warm theme |
+| `assets/audio/music/calm.wav` | Project-generated (Python synthesis) | CC0 / Original | Warm bedroom & early-game piano/celesta storybook loop |
+| `assets/audio/music/dramatic.wav` | Project-generated (Python synthesis) | CC0 / Original | Dramatic orchestral reality-tilt & climax loop |
 | `assets/audio/music/unsettling.ogg` | _User-supplied_ | _TBD_ | Mid-game tension theme |
 | `assets/audio/music/chase.ogg` | _User-supplied_ | _TBD_ | High-tension chase theme |
 | `assets/audio/music/puzzle.wav` | Project-generated (Python synthesis) | CC0 / Original | Cheeky, tangy puzzle / minigame loop |
