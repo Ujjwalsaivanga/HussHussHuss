@@ -37,7 +37,7 @@ var cutscene_warning_played: bool = false
 var sink_fixed: bool = false
 var cloth_pulled: bool = false
 var code_paper_found: bool = false
-var suitcase_code: String = "2718"
+var suitcase_code: String = "7392"
 
 var inventory: Array[String] = []
 var held_item: String = ""

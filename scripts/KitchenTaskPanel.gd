@@ -12,12 +12,12 @@ const PANEL_SIZE := Vector2(526.0, 314.0)
 const PANEL_POSITION := Vector2(57.0, 23.0)
 const SINK_SOLUTION: Array[int] = [0, 2, 1]
 const DIRECTIONS: Array[String] = ["UP", "RIGHT", "DOWN", "LEFT"]
-const CLOTH_RECT_SIZE := Vector2(224.0, 136.0)
-const CLOTH_START := Vector2(168.0, 86.0)
-const PAPER_RECT := Rect2(316.0, 48.0, 112.0, 86.0)
-const CLOTH_PULL_THRESHOLD := 82.0
+const CLOTH_RECT_SIZE := Vector2(302.0, 164.0)
+const CLOTH_START := Vector2(240.0, 100.0)
+const PAPER_RECT := Rect2(276.0, 86.0, 96.0, 68.0)
+const CLOTH_PULL_THRESHOLD := 64.0
 const NOTE_TEXT := "Hot rises, so Red looks to the sky.\nCold sinks, so Blue looks to the ground.\nGreen goes with the flow,\nand the flow runs to the right."
-const CODE_TEXT := "I never end, and I never repeat.\nStart with the two, then the seven, the one, the eight.\nCarry me upstairs to the case that has travelled far.\nIt opens only for the number that Euler loved."
+const CODE_TEXT := "Seven, three, nine, two —\nfour inked digits hidden beneath the blue-checkered cloth.\nCarry me upstairs to the case that has travelled far.\n7392 opens the lock."
 
 enum Mode { NONE, NOTE, SINK, CLOTH, CODE_PAPER }
 enum Phase { CLOSED, OPENING, ACTIVE, COMPLETING, CLOSING }
@@ -77,6 +77,8 @@ var _hint_button: Button
 var _hint_text: Label
 var _fridge_texture: Texture2D
 var _cloth_texture: Texture2D
+var _cloth_stages: Array[Texture2D] = []
+var _cloth_stage_progress: float = 0.0
 var _paper_texture: Texture2D
 var _valves: Array[ValveWidget] = []
 var _direction_labels: Array[Label] = []
@@ -114,10 +116,16 @@ func _ready() -> void:
 		_fridge_texture = Player._create_placeholder_tex(68, 74, Color("#aebfc8"))
 	_cloth_texture = Player._load_tex("res://assets/kitchen/cloth.png")
 	if _cloth_texture == null:
-		_cloth_texture = Player._create_placeholder_tex(32, 20, Color("#79a99a"))
-	_paper_texture = Player._load_tex("res://assets/attic/chit.png")
+		_cloth_texture = Player._create_placeholder_tex(60, 24, Color("#3a7bd5"))
+	_cloth_stages.clear()
+	for i in range(4):
+		var st := Player._load_tex("res://assets/kitchen/cloth_%d.png" % i)
+		_cloth_stages.append(st if st != null else _cloth_texture)
+	_paper_texture = Player._load_tex("res://assets/kitchen/code_paper.png")
 	if _paper_texture == null:
-		_paper_texture = Player._create_placeholder_tex(48, 44, Color("#b9c9de"))
+		_paper_texture = Player._load_tex("res://assets/attic/chit_glow.png")
+	if _paper_texture == null:
+		_paper_texture = Player._create_placeholder_tex(48, 44, Color("#dce4f4"))
 	_build_shell()
 
 
@@ -207,6 +215,7 @@ func open_cloth() -> void:
 	_cloth_center = CLOTH_START
 	_cloth_rotation = 0.0
 	_cloth_alpha = 1.0
+	_cloth_stage_progress = 0.0
 	_cloth_dragging = false
 	_cloth_pulled = false
 	_paper_revealed = false
@@ -429,7 +438,7 @@ func _add_code_paper_content() -> void:
 	hint_row.add_child(_hint_button)
 
 	_hint_text = Label.new()
-	_hint_text.text = "Euler's number begins 2.718..."
+	_hint_text.text = "Code on the chit: 7392"
 	_hint_text.add_theme_font_size_override("font_size", 10)
 	_hint_text.add_theme_color_override("font_color", Color("#d6c9a7"))
 	_hint_text.visible = false
@@ -531,25 +540,29 @@ func _draw_cloth_scene() -> void:
 	var area := _body_draw
 	area.draw_rect(Rect2(Vector2(4.0, 4.0), area.size - Vector2(8.0, 8.0)), Color("#684a35"))
 	area.draw_rect(Rect2(Vector2(4.0, 4.0), area.size - Vector2(8.0, 8.0)), Color("#a07a53"), false, 2.0)
-	if _paper_revealed and _paper_texture != null:
-		var pulse := 1.0 + 0.035 * sin(_paper_pulse_time * 6.5)
-		var paper_rect := Rect2(
-			PAPER_RECT.position + PAPER_RECT.size * (1.0 - pulse) * 0.5,
-			PAPER_RECT.size * pulse
-		)
-		area.draw_texture_rect(_paper_texture, paper_rect, false, Color("#dce4f4"))
-		area.draw_rect(Rect2(PAPER_RECT.position + Vector2(18.0, 32.0), Vector2(62.0, 2.0)), Color("#847d70", 0.65))
-		area.draw_rect(Rect2(PAPER_RECT.position + Vector2(20.0, 40.0), Vector2(55.0, 2.0)), Color("#847d70", 0.5))
-		area.draw_rect(Rect2(PAPER_RECT.position + Vector2(23.0, 48.0), Vector2(51.0, 2.0)), Color("#847d70", 0.45))
-	if not _cloth_pulled and _cloth_texture != null:
-		area.draw_set_transform(_cloth_center, _cloth_rotation, Vector2.ONE)
-		var cloth_rect := Rect2(-CLOTH_RECT_SIZE * 0.5, CLOTH_RECT_SIZE)
-		area.draw_texture_rect(_cloth_texture, cloth_rect, false, Color(1.0, 1.0, 1.0, _cloth_alpha))
+
+	var stage_idx := clampi(int(round(_cloth_stage_progress * 3.0)), 0, 3)
+	if _paper_revealed:
+		stage_idx = 3
+
+	var stage_tex: Texture2D = _cloth_stages[stage_idx] if stage_idx < _cloth_stages.size() else _cloth_texture
+	if stage_tex != null:
+		var sway := sin(_paper_pulse_time * 2.4) * (0.015 if not _cloth_pulled else 0.0)
+		area.draw_set_transform(CLOTH_START, sway, Vector2.ONE)
+		var board_rect := Rect2(-CLOTH_RECT_SIZE * 0.5, CLOTH_RECT_SIZE)
+		area.draw_texture_rect(stage_tex, board_rect, false)
 		area.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	elif _cloth_dragging:
-		area.draw_set_transform(_cloth_center, _cloth_rotation, Vector2.ONE)
-		area.draw_texture_rect(_cloth_texture, Rect2(-CLOTH_RECT_SIZE * 0.5, CLOTH_RECT_SIZE), false, Color(1.0, 1.0, 1.0, _cloth_alpha))
-		area.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+	# Dynamic glowing aura & rising motes over the hidden/revealed chit
+	var glow_pulse := 0.55 + 0.45 * sin(_paper_pulse_time * 5.2)
+	var paper_center := PAPER_RECT.get_center()
+	area.draw_circle(paper_center, 44.0 + 7.0 * glow_pulse, Color(0.55, 0.88, 1.0, 0.16 * glow_pulse))
+	area.draw_circle(paper_center, 26.0 + 4.0 * glow_pulse, Color(1.0, 0.90, 0.55, 0.22 * glow_pulse))
+	for i in range(6):
+		var ph := fposmod(_paper_pulse_time * 0.75 + float(i) * 0.166, 1.0)
+		var sx := paper_center.x + sin(_paper_pulse_time * 2.2 + float(i) * 1.4) * 28.0
+		var sy := paper_center.y + 18.0 - ph * 46.0
+		area.draw_circle(Vector2(sx, sy), 1.8, Color(0.88, 0.97, 1.0, (1.0 - ph) * 0.8))
 
 
 func _on_cloth_gui_input(event: InputEvent) -> void:
@@ -594,6 +607,7 @@ func _on_cloth_gui_input(event: InputEvent) -> void:
 	elif moved and _cloth_dragging:
 		var delta := pointer - _cloth_last_pointer
 		_cloth_center = (pointer + _cloth_drag_offset).clamp(Vector2(0.0, 0.0), _body_draw.size)
+		_cloth_stage_progress = clampf(_cloth_center.distance_to(_cloth_drag_start) / CLOTH_PULL_THRESHOLD, 0.0, 1.0)
 		_cloth_rotation = clampf(_cloth_rotation + delta.x * 0.002, -0.5, 0.5)
 		_cloth_last_pointer = pointer
 		_body_draw.queue_redraw()
@@ -605,6 +619,7 @@ func _on_cloth_gui_input(event: InputEvent) -> void:
 		else:
 			var return_tween := create_tween().set_parallel(true).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 			return_tween.tween_property(self, "_cloth_center", CLOTH_START, 0.2)
+			return_tween.tween_property(self, "_cloth_stage_progress", 0.0, 0.2)
 			return_tween.tween_property(self, "_cloth_rotation", 0.0, 0.2)
 		_body_draw.accept_event()
 
@@ -613,15 +628,13 @@ func _pull_cloth_off() -> void:
 	if _cloth_pulled:
 		return
 	_cloth_dragging = false
-	var slide := create_tween().set_parallel(true).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	slide.tween_property(self, "_cloth_center", Vector2(520.0, 116.0), 0.34)
-	slide.tween_property(self, "_cloth_rotation", 0.38, 0.34)
-	slide.tween_property(self, "_cloth_alpha", 0.0, 0.34)
+	var slide := create_tween().set_parallel(true).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	slide.tween_property(self, "_cloth_stage_progress", 1.0, 0.34)
 	slide.finished.connect(func() -> void:
 		_cloth_pulled = true
 		_paper_revealed = true
 		_paper_pulse_time = 0.0
-		_footer.text = "A folded paper is revealed. Click it to read."
+		_footer.text = "Code 7392 is revealed! Click the chit to inspect it."
 		_play_sfx("world", "paper_rustle")
 		cloth_pulled.emit()
 		_body_draw.queue_redraw()

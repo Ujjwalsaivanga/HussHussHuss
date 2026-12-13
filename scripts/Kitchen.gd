@@ -1,14 +1,14 @@
 extends RoomBase
 
 const LEFT_DOOR_POS := Vector2(68.0, 156.0)
-const SINK_SPRITE_POS := Vector2(480.0, 142.0)
-const SINK_INTERACT_POS := Vector2(480.0, 202.0)
+const SINK_SPRITE_POS := Vector2(478.0, 125.0)
+const SINK_INTERACT_POS := Vector2(478.0, 198.0)
 const FRIDGE_NOTE_POS := Vector2(168.0, 143.0)
-const CLOTH_POS := Vector2(356.0, 142.0)
-const CLOTH_INTERACT_POS := Vector2(356.0, 202.0)
+const CLOTH_POS := Vector2(396.0, 136.0)
+const CLOTH_INTERACT_POS := Vector2(396.0, 200.0)
 const INTERACT_RADIUS := 64.0
 const PAPER_POS := CLOTH_POS
-const PUDDLE_POS := Vector2(480.0, 258.0)
+const PUDDLE_POS := Vector2(478.0, 190.0)
 
 var _tex := {}
 var _sink_sprite: Sprite2D
@@ -16,6 +16,8 @@ var _fridge_sprite: Sprite2D
 var _cloth_sprite: Sprite2D
 var _paper_sprite: Sprite2D
 var _water_fx: Node2D
+var _puddle_fx: Node2D
+var _chit_glow_fx: Node2D
 var _sink_outline: ShaderMaterial
 var _fridge_outline: ShaderMaterial
 var _cloth_outline: ShaderMaterial
@@ -85,7 +87,7 @@ func _setup_kitchen_tasks() -> void:
 		_sink_sprite.texture = Player._create_placeholder_tex(55, 40, Color("#439db5"))
 	_sink_sprite.position = SINK_SPRITE_POS
 	_sink_sprite.z_as_relative = false
-	_sink_sprite.z_index = 218
+	_sink_sprite.z_index = 177
 	_sink_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_sink_outline = _make_outline_mat()
 	_sink_sprite.material = _sink_outline
@@ -100,7 +102,7 @@ func _setup_kitchen_tasks() -> void:
 		_cloth_sprite.texture = Player._create_placeholder_tex(32, 20, Color("#79a99a"))
 	_cloth_sprite.position = CLOTH_POS
 	_cloth_sprite.z_as_relative = false
-	_cloth_sprite.z_index = 222
+	_cloth_sprite.z_index = 178
 	_cloth_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_cloth_outline = _make_outline_mat()
 	_cloth_sprite.material = _cloth_outline
@@ -108,24 +110,40 @@ func _setup_kitchen_tasks() -> void:
 
 	_paper_sprite = Sprite2D.new()
 	_paper_sprite.name = "RevealedCodePaper"
-	_paper_sprite.texture = Player._load_tex("res://assets/attic/chit.png")
+	_paper_sprite.texture = Player._load_tex("res://assets/attic/chit_glow.png")
 	if _paper_sprite.texture == null:
-		_missing_assets.append("res://assets/attic/chit.png")
+		_paper_sprite.texture = Player._load_tex("res://assets/attic/chit.png")
+	if _paper_sprite.texture == null:
+		_missing_assets.append("res://assets/attic/chit_glow.png")
 		_paper_sprite.texture = Player._create_placeholder_tex(48, 44, Color("#b9c9de"))
 	_paper_sprite.position = PAPER_POS
-	_paper_sprite.scale = Vector2(0.28, 0.28)
-	_paper_sprite.modulate = Color("#cbd5e8")
+	_paper_sprite.scale = Vector2(0.32, 0.32)
+	_paper_sprite.modulate = Color("#e8f2ff")
 	_paper_sprite.z_as_relative = false
-	_paper_sprite.z_index = 223
+	_paper_sprite.z_index = 178
 	_paper_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_paper_sprite.material = _make_outline_mat()
 	_paper_sprite.visible = false
 	room_world.add_child(_paper_sprite)
 
+	_chit_glow_fx = Node2D.new()
+	_chit_glow_fx.name = "ChitGlowEffects"
+	_chit_glow_fx.z_as_relative = false
+	_chit_glow_fx.z_index = 177
+	_chit_glow_fx.draw.connect(_draw_chit_glow_effects)
+	room_world.add_child(_chit_glow_fx)
+
+	_puddle_fx = Node2D.new()
+	_puddle_fx.name = "SinkPuddleEffects"
+	_puddle_fx.z_as_relative = false
+	_puddle_fx.z_index = 5
+	_puddle_fx.draw.connect(_draw_puddle_effects)
+	room_world.add_child(_puddle_fx)
+
 	_water_fx = Node2D.new()
 	_water_fx.name = "SinkWaterEffects"
 	_water_fx.z_as_relative = false
-	_water_fx.z_index = 224
+	_water_fx.z_index = 178
 	_water_fx.draw.connect(_draw_water_effects)
 	room_world.add_child(_water_fx)
 
@@ -168,8 +186,22 @@ func _process(delta: float) -> void:
 		var dry_ratio := clampf(_puddle_dry_time / 3.0, 0.0, 1.0)
 		_puddle_alpha = 0.56 * (1.0 - dry_ratio)
 		_puddle_scale = lerpf(1.0, 0.86, dry_ratio)
+	if _puddle_fx != null:
+		_puddle_fx.queue_redraw()
 	if _water_fx != null:
 		_water_fx.queue_redraw()
+	if _chit_glow_fx != null:
+		_chit_glow_fx.queue_redraw()
+
+	# Dynamic tablecloth flutter & glowing chit pulse
+	var t := Time.get_ticks_msec() * 0.001
+	if _cloth_sprite != null and _cloth_sprite.visible:
+		_cloth_sprite.rotation = sin(t * 2.2) * 0.03
+		_cloth_sprite.position.y = CLOTH_POS.y + sin(t * 3.1) * 0.6
+	if _paper_sprite != null and _paper_sprite.visible:
+		var pulse := 0.32 + 0.03 * sin(t * 5.0)
+		_paper_sprite.scale = Vector2(pulse, pulse)
+		_paper_sprite.position.y = PAPER_POS.y - 2.0 + sin(t * 4.0) * 1.5
 
 	if player != null and not _modal_open:
 		var has_dialogue := _dialogue_panel != null and _dialogue_panel.visible
@@ -192,25 +224,45 @@ func _exit_tree() -> void:
 	_stop_loop_sfx("world", "water_gush")
 
 
-func _draw_water_effects() -> void:
-	if _water_fx == null:
+func _draw_chit_glow_effects() -> void:
+	if _chit_glow_fx == null:
+		return
+	var gs := _get_game_state()
+	if gs != null and bool(gs.code_paper_found):
+		return
+	var t := Time.get_ticks_msec() * 0.001
+	var pulse := 0.55 + 0.45 * sin(t * 4.2)
+	var center := CLOTH_POS + Vector2(0.0, 2.0)
+	_chit_glow_fx.draw_circle(center, 18.0 + 4.0 * pulse, Color(0.55, 0.88, 1.0, 0.16 * pulse))
+	_chit_glow_fx.draw_circle(center, 10.0 + 2.5 * pulse, Color(1.0, 0.92, 0.55, 0.24 * pulse))
+	for i in range(4):
+		var phase := fposmod(t * 0.9 + float(i) * 0.25, 1.0)
+		var mx := center.x + sin(t * 2.4 + float(i) * 1.7) * 10.0
+		var my := center.y + 4.0 - phase * 18.0
+		_chit_glow_fx.draw_circle(Vector2(mx, my), 1.4, Color(0.82, 0.96, 1.0, (1.0 - phase) * 0.8))
+
+
+func _draw_puddle_effects() -> void:
+	if _puddle_fx == null or _puddle_alpha <= 0.01:
 		return
 	var puddle_points := PackedVector2Array()
 	for i in range(24):
 		var angle := TAU * float(i) / 24.0
-		puddle_points.append(PUDDLE_POS + Vector2(cos(angle) * 28.0 * _puddle_scale, sin(angle) * 8.0 * _puddle_scale))
+		puddle_points.append(PUDDLE_POS + Vector2(cos(angle) * 26.0 * _puddle_scale, sin(angle) * 7.0 * _puddle_scale))
 	var puddle := Color(0.23, 0.65, 0.85, _puddle_alpha)
-	_water_fx.draw_colored_polygon(puddle_points, puddle)
-	_water_fx.draw_arc(PUDDLE_POS, 18.0 * _puddle_scale, PI, TAU, 24, Color(0.72, 0.91, 0.98, _puddle_alpha * 0.7), 1.0)
+	_puddle_fx.draw_colored_polygon(puddle_points, puddle)
+	_puddle_fx.draw_arc(PUDDLE_POS, 16.0 * _puddle_scale, PI, TAU, 24, Color(0.72, 0.91, 0.98, _puddle_alpha * 0.7), 1.0)
 
-	if _is_sink_fixed():
+
+func _draw_water_effects() -> void:
+	if _water_fx == null or _is_sink_fixed():
 		return
 	var wave := sin(_leak_time * 7.0)
-	var drip_y := 171.0 + fposmod(_leak_time * 26.0, 22.0)
-	_water_fx.draw_line(Vector2(480.0, 160.0), Vector2(480.0 + wave * 2.0, drip_y), Color(0.35, 0.78, 0.98, 0.82), 2.0)
-	_water_fx.draw_circle(Vector2(480.0 + wave * 2.0, drip_y + 3.0), 2.0, Color(0.56, 0.87, 1.0, 0.9))
-	_water_fx.draw_circle(Vector2(467.0, 247.0), 1.5, Color(0.67, 0.91, 1.0, 0.6))
-	_water_fx.draw_circle(Vector2(493.0, 251.0), 1.5, Color(0.67, 0.91, 1.0, 0.6))
+	var drip_y := 146.0 + fposmod(_leak_time * 28.0, 28.0)
+	_water_fx.draw_line(Vector2(478.0, 141.0), Vector2(478.0 + wave * 1.5, drip_y), Color(0.35, 0.78, 0.98, 0.85), 2.0)
+	_water_fx.draw_circle(Vector2(478.0 + wave * 1.5, drip_y + 2.0), 2.0, Color(0.56, 0.87, 1.0, 0.92))
+	_water_fx.draw_circle(Vector2(467.0, 184.0), 1.5, Color(0.67, 0.91, 1.0, 0.6))
+	_water_fx.draw_circle(Vector2(489.0, 187.0), 1.5, Color(0.67, 0.91, 1.0, 0.6))
 
 
 func _is_sink_fixed() -> bool:
@@ -220,7 +272,7 @@ func _is_sink_fixed() -> bool:
 
 func _can_use_cloth() -> bool:
 	var gs := _get_game_state()
-	return gs != null and bool(gs.sink_fixed) and not bool(gs.cloth_pulled)
+	return gs != null and not bool(gs.cloth_pulled)
 
 
 func _is_revealed_paper_available() -> bool:
