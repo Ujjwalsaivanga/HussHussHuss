@@ -556,6 +556,19 @@ func trigger_debug_l_last_escape() -> void:
 	_prepare_debug_chase_state("kitchen", "chase_debug_last_escape")
 
 
+func force_reset_for_stage_skip() -> void:
+	var flk := _flk()
+	if flk != null and flk.has_method("stop_flicker"):
+		flk.call("stop_flicker", 0.0)
+	_reset_all_overlays()
+	_state = State.IDLE
+	_time_left = CHASE_TIME
+	_unlock_timer = 0.0
+	_stairs_transitioning = false
+	_debris_list.clear()
+	_breadcrumbs.clear()
+
+
 func _prepare_debug_chase_state(target_room: String, tag: String) -> void:
 	var gs := _gs()
 	if gs == null:

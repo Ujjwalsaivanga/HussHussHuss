@@ -237,8 +237,15 @@ func _build_layers() -> void:
 
 
 func force_done_for_debug() -> void:
-	_phase = Phase.DONE
+	force_reset_for_stage_skip(true)
+
+
+func force_reset_for_stage_skip(mark_done: bool = false) -> void:
+	_phase = Phase.DONE if mark_done else Phase.IDLE
 	_phase_time = 0.0
+	_chase_time = 0.0
+	_warning_stage = 0
+	_countdown_timer = 0.0
 	_countdown_running = false
 	_shadow_active = false
 	_blackout_active = 0.0
@@ -257,7 +264,7 @@ func force_done_for_debug() -> void:
 		_video_stream_player.stop()
 	var am := get_node_or_null("/root/AudioManager")
 	if am != null and am.has_method("SetMusicLinearDuck"):
-		am.SetMusicLinearDuck(1.0, 0.25)
+		am.SetMusicLinearDuck(1.0, 0.05)
 
 
 func start_sequence(_from_debug_key: bool = false) -> bool:

@@ -147,7 +147,13 @@ func _ready() -> void:
 		_setup_post_hide_seek_bedroom()
 	var gs_ready := _get_game_state()
 	if gs_ready != null:
-		if String(gs_ready.spawn_tag) == "at_board":
+		if String(gs_ready.spawn_tag) == "at_lamp":
+			gs_ready.spawn_tag = ""
+			_jump_to_lamp()
+		elif String(gs_ready.spawn_tag) == "at_showcase":
+			gs_ready.spawn_tag = ""
+			_jump_to_showcase()
+		elif String(gs_ready.spawn_tag) == "at_board":
 			gs_ready.spawn_tag = ""
 			_jump_to_notice_board()
 		elif String(gs_ready.spawn_tag) == "at_suitcase":
@@ -159,12 +165,45 @@ func _ready() -> void:
 		elif String(gs_ready.spawn_tag) == "after_hide_seek":
 			gs_ready.spawn_tag = ""
 			_jump_after_hide_seek()
+		elif String(gs_ready.spawn_tag) == "at_drawer":
+			gs_ready.spawn_tag = ""
+			_jump_to_drawer()
 		elif bool(gs_ready.chit_collected) and not bool(gs_ready.lamp_puzzle_solved):
 			call_deferred("_show_dialogue", "Chit Riddle", String(gs_ready.get("RIDDLE_TEXT")))
 		elif bool(gs_ready.miniature_double_seen) and not bool(gs_ready.box_collected) and not bool(gs_ready.hide_seek_done):
 			call_deferred("_show_dialogue", "Box Riddle", String(gs_ready.get("BOX_RIDDLE_TEXT")))
 	if _backdrop != null:
 		_backdrop.queue_redraw()
+
+
+func _jump_to_lamp() -> void:
+	if player != null and room_world != null:
+		player.global_position = _clamp_to_walkable(room_world.to_global(LAMP_POS + Vector2(0.0, 28.0)))
+		player.set_facing(Vector2.UP)
+	if cat != null and player != null:
+		cat.global_position = _clamp_to_walkable(player.global_position + Vector2(-28.0, 0.0))
+		cat.reset_trail()
+	_update_y_sort()
+
+
+func _jump_to_showcase() -> void:
+	if player != null and room_world != null:
+		player.global_position = _clamp_to_walkable(room_world.to_global(SHOWCASE_POS + Vector2(-34.0, 24.0)))
+		player.set_facing(Vector2.RIGHT)
+	if cat != null and player != null:
+		cat.global_position = _clamp_to_walkable(player.global_position + Vector2(-26.0, 6.0))
+		cat.reset_trail()
+	_update_y_sort()
+
+
+func _jump_to_drawer() -> void:
+	if player != null and room_world != null:
+		player.global_position = _clamp_to_walkable(room_world.to_global(DRAWER_POS + Vector2(0.0, 26.0)))
+		player.set_facing(Vector2.UP)
+	if cat != null and player != null:
+		cat.global_position = _clamp_to_walkable(player.global_position + Vector2(-28.0, 6.0))
+		cat.reset_trail()
+	_update_y_sort()
 
 
 func _jump_after_hide_seek() -> void:
