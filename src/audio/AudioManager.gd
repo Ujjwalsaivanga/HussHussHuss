@@ -389,21 +389,41 @@ func PlaySFX(category: String, clip: String) -> void:
 
 
 ## Plays a named SFX slot if a matching .wav/.ogg file exists across sfx or voice; silent when missing.
-func PlayNamedSFX(slot: String, preferred_category: String = "ui", vol_offset_db: float = 0.0) -> bool:
+func PlayNamedSFX(slot: String, preferred_category: String = "ui", vol_offset_db: float = 0.0, pitch_override: float = 1.0) -> bool:
 	var clip := slot.strip_edges().to_lower()
 	if clip.is_empty():
 		return false
 	var categories: Array[String] = [preferred_category.to_lower()]
-	for fallback_cat in ["ui", "world", "story", "footsteps"]:
+	for fallback_cat in ["ui", "world", "story", "footsteps", "voice"]:
 		if not categories.has(fallback_cat):
 			categories.append(fallback_cat)
 	for cat in categories:
-		if not CATEGORY_TO_BUS.has(cat):
+		if not CATEGORY_TO_BUS.has(cat) and cat != "voice":
 			continue
 		for ext in ["wav", "ogg"]:
 			var path := "res://assets/audio/sfx/%s/%s.%s" % [cat, clip, ext]
+			if cat == "voice":
+				path = "res://assets/audio/voice/%s.%s" % [clip, ext]
 			if ResourceLoader.exists(path):
-				PlaySFX(cat, clip)
+				var stream := _load_stream(path)
+				if stream == null:
+					continue
+				if is_equal_approx(pitch_override, 1.0) and cat != "voice":
+					PlaySFX(cat, clip)
+				else:
+					var prio: int = PRIORITY_VOICE if cat == "voice" else int(CATEGORY_PRIORITY.get(cat, PRIORITY_STORY))
+					var entry := _steal_or_play(prio, clip)
+					if not entry.is_empty():
+						var player: AudioStreamPlayer = entry["player"]
+						entry["in_use"] = true
+						entry["priority"] = prio
+						entry["started_at"] = Time.get_ticks_msec() / 1000.0
+						player.bus = "Voice" if cat == "voice" else CATEGORY_TO_BUS.get(cat, "SFX/Story")
+						player.stream = stream
+						player.pitch_scale = pitch_override
+						player.volume_db = vol_offset_db
+						player.play()
+						return true
 				if not is_zero_approx(vol_offset_db):
 					for entry in Pool:
 						var p: AudioStreamPlayer = entry["player"]
@@ -413,6 +433,14 @@ func PlayNamedSFX(slot: String, preferred_category: String = "ui", vol_offset_db
 	if not _missing_sfx_slots.has(clip):
 		_missing_sfx_slots.append(clip)
 	return false
+
+
+func PlayCreepyVoiceEffect(pitch: float = 0.72, vol_db: float = -3.0) -> void:
+	# Plays ending_whisper in creepy voice; layers distorted low-pitched sting/laugh when voice file is absent
+	var clip_played := PlayNamedSFX("ending_whisper", "voice", vol_db, pitch)
+	if not clip_played:
+		PlayNamedSFX("creepy_sting", "story", -8.0, 0.74)
+		PlayNamedSFXFadeOut("evil_laugh", "story", 1.8, -10.0)
 
 
 func get_missing_sfx_slots() -> Array[String]:

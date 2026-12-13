@@ -2,7 +2,7 @@ extends Node
 class_name FinalChaseController
 
 const CHASE_TIME: float = 35.0
-const ESCAPE_DOOR: String = "front" # Change to "kitchen_back" to escape through Kitchen back door
+const ESCAPE_DOOR: String = "kitchen_back" # "front" (Living Room) or "kitchen_back" (Kitchen exit lock)
 const CHASE_PLAYER_SPEED_SCALE: float = 0.78 # ~90 px/s -> ~14.5-15.5s optimal run
 const COUNTERPART_SPEED_RATIO: float = 0.88
 const ASSIST_SLOW_BONUS: float = 0.05 # After 3 fails, counterpart slows 5%
@@ -45,9 +45,11 @@ const LIVING_ROUTE_KITCHEN: Array[Vector2] = [
 ]
 const KITCHEN_ROUTE_BACK: Array[Vector2] = [
 	Vector2(74.0, 174.0),
-	Vector2(240.0, 264.0),
-	Vector2(420.0, 224.0),
-	Vector2(598.0, 236.0), # Kitchen Back Door
+	Vector2(180.0, 264.0),
+	Vector2(296.0, 264.0),
+	Vector2(382.0, 224.0),
+	Vector2(474.0, 224.0),
+	Vector2(576.0, 152.0), # Locked Kitchen Back Door
 ]
 
 enum State {
@@ -125,6 +127,12 @@ var _retry_btn: Button
 var _retry_hint_lbl: Label
 var _ending_lbl: Label
 var _ending_sub_lbl: Label
+var _ending_spot_ctrl: Control
+var _ending_dlg_panel: PanelContainer
+var _ending_dlg_lbl: Label
+var _ending_cp_tex: Texture2D
+var _ending_bulb_energy: float = 0.0
+var _ending_voice_tick_cd: float = 0.0
 var _thanks_box: VBoxContainer
 
 var _pause_layer: CanvasLayer
@@ -306,6 +314,16 @@ func _build_layers() -> void:
 	_black_rect.color = Color(0.0, 0.0, 0.0, 0.0)
 	_modal_layer.add_child(_black_rect)
 
+	_ending_cp_tex = Player._load_tex("res://assets/characters/counterpart.png")
+	_ending_spot_ctrl = Control.new()
+	_ending_spot_ctrl.name = "EndingSingleLightSpot"
+	_ending_spot_ctrl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ending_spot_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ending_spot_ctrl.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_ending_spot_ctrl.visible = false
+	_ending_spot_ctrl.draw.connect(_draw_ending_single_light_spot)
+	_modal_layer.add_child(_ending_spot_ctrl)
+
 	_fail_lbl = Label.new()
 	_fail_lbl.text = "SHE FOUND YOU."
 	_fail_lbl.position = Vector2(120.0, 130.0)
@@ -337,7 +355,7 @@ func _build_layers() -> void:
 
 	_ending_lbl = Label.new()
 	_ending_lbl.text = "THIS IS NOT OVER."
-	_ending_lbl.position = Vector2(110.0, 138.0)
+	_ending_lbl.position = Vector2(110.0, 74.0)
 	_ending_lbl.size = Vector2(420.0, 42.0)
 	_ending_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_ending_lbl.add_theme_font_size_override("font_size", 22)
@@ -347,13 +365,43 @@ func _build_layers() -> void:
 
 	_ending_sub_lbl = Label.new()
 	_ending_sub_lbl.text = ""
-	_ending_sub_lbl.position = Vector2(120.0, 200.0)
-	_ending_sub_lbl.size = Vector2(400.0, 24.0)
+	_ending_sub_lbl.position = Vector2(120.0, 224.0)
+	_ending_sub_lbl.size = Vector2(400.0, 22.0)
 	_ending_sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_ending_sub_lbl.add_theme_font_size_override("font_size", 10)
 	_ending_sub_lbl.add_theme_color_override("font_color", Color("#dcb8b8"))
 	_ending_sub_lbl.visible = false
 	_modal_layer.add_child(_ending_sub_lbl)
+
+	_ending_dlg_panel = PanelContainer.new()
+	_ending_dlg_panel.position = Vector2(110.0, 258.0)
+	_ending_dlg_panel.size = Vector2(420.0, 66.0)
+	_ending_dlg_panel.visible = false
+	var edsb := StyleBoxFlat.new()
+	edsb.bg_color = Color(0.03, 0.01, 0.02, 0.94)
+	edsb.border_color = Color(0.75, 0.14, 0.18, 0.92)
+	edsb.set_border_width_all(2)
+	edsb.set_corner_radius_all(6)
+	edsb.set_content_margin_all(10)
+	_ending_dlg_panel.add_theme_stylebox_override("panel", edsb)
+	_modal_layer.add_child(_ending_dlg_panel)
+
+	var edvb := VBoxContainer.new()
+	edvb.add_theme_constant_override("separation", 4)
+	_ending_dlg_panel.add_child(edvb)
+
+	var edspk := Label.new()
+	edspk.text = "Counterpart"
+	edspk.add_theme_font_size_override("font_size", 9)
+	edspk.add_theme_color_override("font_color", Color("#ff4d58"))
+	edvb.add_child(edspk)
+
+	_ending_dlg_lbl = Label.new()
+	_ending_dlg_lbl.text = ""
+	_ending_dlg_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ending_dlg_lbl.add_theme_font_size_override("font_size", 11)
+	_ending_dlg_lbl.add_theme_color_override("font_color", Color("#f2d8d8"))
+	edvb.add_child(_ending_dlg_lbl)
 
 	_thanks_box = VBoxContainer.new()
 	_thanks_box.position = Vector2(160.0, 128.0)
@@ -576,7 +624,7 @@ func _start_chase_run_state(room: Node, player_pos: Vector2, with_appear_beat: b
 	if gs == null:
 		return
 	gs.chase_active = true
-	gs.set_objective("ESCAPE! Get to the front door!" if ESCAPE_DOOR == "front" else "ESCAPE! Reach the kitchen back door!")
+	gs.set_objective("ESCAPE! Get to the front door!" if ESCAPE_DOOR == "front" else "ESCAPE! Reach the locked kitchen door!")
 	_time_left = CHASE_TIME
 	_unlock_timer = 0.0
 	_smoothed_closeness = 0.05
@@ -666,6 +714,8 @@ func on_room_entered(room: Node) -> void:
 			var flk2 := _flk()
 			if flk2 != null and flk2.has_method("mark_room_passed"):
 				flk2.call("mark_room_passed", "living")
+			if gs != null and ESCAPE_DOOR == "kitchen_back":
+				gs.set_objective("ESCAPE! Unlock the kitchen door with the Golden Key!")
 		_attach_chase_to_current_room(room)
 		var p := room.get("player") as Player
 		if p != null:
@@ -955,6 +1005,8 @@ func _process_running(dt: float) -> void:
 		dist = _cp_pos.distance_to(p.global_position)
 	elif _cp_room == "bedroom" and rid == "living":
 		dist = _cp_pos.distance_to(Vector2(76.0, 162.0)) + (p.global_position.distance_to(Vector2(76.0, 174.0)) if p != null else 100.0)
+	elif _cp_room == "living" and rid == "kitchen":
+		dist = _cp_pos.distance_to(Vector2(586.0, 162.0)) + (p.global_position.distance_to(Vector2(74.0, 174.0)) if p != null else 100.0)
 	var target_closeness := 1.0 - clampf(dist / 175.0, 0.0, 1.0)
 	_smoothed_closeness = lerpf(_smoothed_closeness, target_closeness, minf(1.0, dt * 5.0))
 	var closeness := _smoothed_closeness
@@ -1029,19 +1081,23 @@ func _advance_counterpart_along_trail(dt: float, speed_mult: float) -> void:
 			_cp_pos += move_dir * step
 			step = 0.0
 
-	# If Counterpart finished Bedroom crumbs & player already entered LivingRoom -> cross doorway cleanly
+	# Cross doorways cleanly along player's path (bedroom -> living -> kitchen)
 	if arr.is_empty() and _cp_room != rid_active:
-		if _cp_room == "bedroom" and rid_active == "living":
+		if _cp_room == "bedroom" and rid_active in ["living", "kitchen"]:
 			_cp_room = "living"
 			_cp_pos = Vector2(76.0, 174.0)
-			_spawn_counterpart_node(room)
-			_trigger_red_flash(0.28, 0.16)
-			trigger_impact_shake(4.0, 0.25)
-			_show_caption("[Footsteps approaching rapidly]", 1.8)
+			if rid_active == "living":
+				_spawn_counterpart_node(room)
+				_trigger_red_flash(0.28, 0.16)
+				trigger_impact_shake(4.0, 0.25)
+				_show_caption("[Footsteps approaching rapidly]", 1.8)
 		elif _cp_room == "living" and rid_active == "kitchen":
 			_cp_room = "kitchen"
 			_cp_pos = Vector2(74.0, 174.0)
 			_spawn_counterpart_node(room)
+			_trigger_red_flash(0.28, 0.16)
+			trigger_impact_shake(4.0, 0.25)
+			_show_caption("[Footsteps crashing into the kitchen!]", 1.8)
 
 	if _cp_node != null and is_instance_valid(_cp_node) and _cp_room == rid_active:
 		_cp_node.global_position = _cp_pos
@@ -1199,7 +1255,7 @@ func _begin_escape_sequence(room: Node) -> void:
 
 	var p := room.get("player") as Player if room != null else null
 	var cat_node := room.get("cat") as Node2D if room != null else null
-	var exit_pos := Vector2(566.0, 326.0) if ESCAPE_DOOR == "front" else Vector2(598.0, 236.0)
+	var exit_pos := Vector2(566.0, 326.0) if ESCAPE_DOOR == "front" else Vector2(576.0, 148.0)
 
 	if _cp_node != null and is_instance_valid(_cp_node):
 		var reach_dir := exit_pos - _cp_node.global_position
@@ -1224,6 +1280,10 @@ func _begin_escape_sequence(room: Node) -> void:
 	_retry_hint_lbl.visible = false
 	_ending_lbl.visible = false
 	_ending_sub_lbl.visible = false
+	if _ending_spot_ctrl != null:
+		_ending_spot_ctrl.visible = false
+	if _ending_dlg_panel != null:
+		_ending_dlg_panel.visible = false
 	_thanks_box.visible = false
 
 	var fade_tw := create_tween()
@@ -1251,6 +1311,14 @@ func _process_ending_silence(dt: float) -> void:
 		_ending_t = 0.0
 		_ending_stage = 0
 		_knock_dip_timer = 0.0
+		_ending_bulb_energy = 0.0
+		_ending_voice_tick_cd = 0.0
+		if _ending_spot_ctrl != null:
+			_ending_spot_ctrl.visible = true
+			_ending_spot_ctrl.queue_redraw()
+		if _ending_dlg_panel != null:
+			_ending_dlg_panel.visible = false
+			_ending_dlg_lbl.text = ""
 		_ending_lbl.visible = true
 		_ending_lbl.modulate.a = 0.0
 		var tw := create_tween()
@@ -1262,45 +1330,105 @@ func _process_ending(dt: float) -> void:
 	if _knock_dip_timer > 0.0:
 		_knock_dip_timer -= dt
 
-	# Slow irregular flicker (alpha 100% -> 70%, brief glitch every 2-3s, dip to 40% for 0.1s on each knock)
+	# Single flickering light overhead in total darkness (sputters unpredictably, dips hard on knocks)
+	var sputter := 0.58 + 0.42 * sin(_ending_t * 17.0) * cos(_ending_t * 29.0)
+	if fmod(_ending_t, 1.7) < 0.09:
+		sputter *= 0.25
+	if _knock_dip_timer > 0.0:
+		sputter = 0.16
+	_ending_bulb_energy = clampf(sputter * clampf(_ending_t / 0.8, 0.0, 1.0), 0.12, 1.0)
+	if _ending_spot_ctrl != null and _ending_spot_ctrl.visible:
+		_ending_spot_ctrl.queue_redraw()
+
+	# Slow irregular flicker on "THIS IS NOT OVER."
 	if _ending_t >= 1.0:
 		var a := 0.70 + 0.30 * absf(sin(_ending_t * 3.1))
 		if _knock_dip_timer > 0.0:
 			a = 0.40
 		_ending_lbl.modulate.a = a
 		if fmod(_ending_t, 2.4) < 0.08:
-			_ending_lbl.position = Vector2(110.0 + _rng.randi_range(-1, 1), 138.0 + _rng.randi_range(-1, 1))
+			_ending_lbl.position = Vector2(110.0 + _rng.randi_range(-1, 1), 74.0 + _rng.randi_range(-1, 1))
 		elif _knock_dip_timer <= 0.0:
-			_ending_lbl.position = Vector2(110.0, 138.0)
+			_ending_lbl.position = Vector2(110.0, 74.0)
 
 	var am := _am()
 	if _ending_stage == 0 and _ending_t >= 1.3:
 		_ending_stage = 1
-		if am != null and am.has_method("PlayNamedSFX"):
-			am.call("PlayNamedSFX", "ending_whisper", "voice")
-		_ending_sub_lbl.visible = true
-		_ending_sub_lbl.text = "\"It's not over...\""
-	elif _ending_stage == 1 and _ending_t >= 3.0:
-		_ending_stage = 2
-		_ending_sub_lbl.visible = false
-		if am != null and am.has_method("PlayNamedSFXFadeOut"):
-			am.call("PlayNamedSFXFadeOut", "evil_laugh", "story", 1.2, -4.0)
-	elif _ending_stage == 2 and _ending_t >= 4.4:
+		if am != null:
+			if am.has_method("PlayCreepyVoiceEffect"):
+				am.call("PlayCreepyVoiceEffect", 0.72, -3.0)
+			elif am.has_method("PlayNamedSFX"):
+				am.call("PlayNamedSFX", "ending_whisper", "voice")
+		if _ending_dlg_panel != null:
+			_ending_dlg_panel.visible = true
+			_ending_dlg_lbl.text = ""
+	elif _ending_stage == 1:
+		var full_line := "It's not over..."
+		var chars := clampi(int(floor((_ending_t - 1.3) * 10.0)), 0, full_line.length())
+		if _ending_dlg_lbl != null:
+			var next_sub := full_line.substr(0, chars)
+			if next_sub != _ending_dlg_lbl.text:
+				_ending_dlg_lbl.text = next_sub
+				if am != null and chars < full_line.length() and _ending_voice_tick_cd <= 0.0:
+					_ending_voice_tick_cd = 0.16
+					if am.has_method("PlayNamedSFX"):
+						am.call("PlayNamedSFX", "tick", "ui", -14.0, 0.52)
+			_ending_voice_tick_cd = maxf(0.0, _ending_voice_tick_cd - dt)
+		if _ending_t >= 3.8:
+			_ending_stage = 2
+			if _ending_dlg_panel != null:
+				_ending_dlg_panel.visible = false
+			if am != null and am.has_method("PlayNamedSFXFadeOut"):
+				am.call("PlayNamedSFXFadeOut", "evil_laugh", "story", 1.2, -4.0)
+	elif _ending_stage == 2 and _ending_t >= 5.0:
 		_ending_stage = 3
 		_trigger_ending_knock("knock_1", "[KNOCK.]")
-	elif _ending_stage == 3 and _ending_t >= 5.4:
+	elif _ending_stage == 3 and _ending_t >= 6.0:
 		_ending_stage = 4
 		_trigger_ending_knock("knock_2", "[KNOCK. KNOCK.]")
-	elif _ending_stage == 4 and _ending_t >= 6.4:
+	elif _ending_stage == 4 and _ending_t >= 7.0:
 		_ending_stage = 5
 		_trigger_ending_knock("knock_3", "[KNOCK. KNOCK. KNOCK.]")
-	elif _ending_stage == 5 and _ending_t >= 7.8:
+	elif _ending_stage == 5 and _ending_t >= 8.4:
 		_ending_stage = 6
 		_ending_lbl.visible = false
 		_ending_sub_lbl.visible = false
-	elif _ending_stage == 6 and _ending_t >= 8.8:
+		if _ending_spot_ctrl != null:
+			_ending_spot_ctrl.visible = false
+	elif _ending_stage == 6 and _ending_t >= 9.3:
 		_state = State.THANKS_SCREEN
 		_thanks_box.visible = true
+
+
+func _draw_ending_single_light_spot() -> void:
+	if _ending_spot_ctrl == null:
+		return
+	var e := _ending_bulb_energy
+	var bulb := Vector2(320.0, 22.0)
+	# Overhead cord & single bare flickering bulb
+	_ending_spot_ctrl.draw_line(Vector2(320.0, 0.0), bulb, Color(0.24, 0.22, 0.26, 0.9), 1.5)
+	_ending_spot_ctrl.draw_circle(bulb, 12.0, Color(0.95, 0.78, 0.55, 0.12 * e))
+	_ending_spot_ctrl.draw_circle(bulb, 3.0, Color(1.0, 0.90, 0.72, 0.45 + 0.55 * e))
+	# Flickering spotlight cone onto the dark floor
+	var cone := PackedVector2Array([
+		Vector2(314.0, 26.0),
+		Vector2(326.0, 26.0),
+		Vector2(416.0, 242.0),
+		Vector2(224.0, 242.0),
+	])
+	_ending_spot_ctrl.draw_colored_polygon(cone, Color(0.88, 0.74, 0.62, 0.14 * e))
+	_ending_spot_ctrl.draw_circle(Vector2(320.0, 226.0), 58.0, Color(0.82, 0.68, 0.56, 0.16 * e))
+
+	# Counterpart standing under the single flickering bulb in the dark
+	if _ending_cp_tex != null:
+		var cp_sz := Vector2(31.0, 80.0) * 1.12
+		var cp_rect := Rect2(Vector2(320.0 - cp_sz.x * 0.5, 228.0 - cp_sz.y), cp_sz)
+		_ending_spot_ctrl.draw_texture_rect(_ending_cp_tex, cp_rect, false, Color(0.32 + 0.55 * e, 0.26 + 0.35 * e, 0.32 + 0.38 * e, 0.35 + 0.60 * e))
+		# Glowing red eyes stay visible even when bulb sputters near dark
+		_ending_spot_ctrl.draw_circle(Vector2(315.0, 166.0), 3.2, Color(1.0, 0.12, 0.18, 0.35))
+		_ending_spot_ctrl.draw_circle(Vector2(325.0, 166.0), 3.2, Color(1.0, 0.12, 0.18, 0.35))
+		_ending_spot_ctrl.draw_rect(Rect2(314.0, 165.0, 2.0, 2.0), Color(1.0, 0.22, 0.26, 0.96))
+		_ending_spot_ctrl.draw_rect(Rect2(324.0, 165.0, 2.0, 2.0), Color(1.0, 0.22, 0.26, 0.96))
 
 
 func _trigger_ending_knock(slot: String, caption_txt: String) -> void:
@@ -1310,7 +1438,7 @@ func _trigger_ending_knock(slot: String, caption_txt: String) -> void:
 	var am := _am()
 	if am != null and am.has_method("PlayNamedSFX"):
 		am.call("PlayNamedSFX", slot, "world")
-	_ending_lbl.position = Vector2(110.0 + float(_rng.randi_range(-2, 2)), 138.0 + float(_rng.randi_range(-2, 2)))
+	_ending_lbl.position = Vector2(110.0 + float(_rng.randi_range(-2, 2)), 74.0 + float(_rng.randi_range(-2, 2)))
 	trigger_impact_shake(2.0, 0.14)
 
 
