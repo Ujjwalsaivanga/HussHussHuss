@@ -487,7 +487,7 @@ func _build_hud() -> void:
 	_zoom_inset_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_zoom_inset_title.add_theme_font_size_override("font_size", 8)
 	_zoom_inset_title.add_theme_color_override("font_color", Color("#ffe09e"))
-	_zoom_inset_title.text = "SHOWCASE CLOSE-UP (2.2x)"
+	_zoom_inset_title.text = "SHOWCASE CLOSE-UP (1.85x)"
 	zv.add_child(_zoom_inset_title)
 
 	_zoom_inset_canvas = Control.new()
@@ -754,7 +754,7 @@ func _enter_beat(new_beat: int) -> void:
 			_set_girl_expr("fear")
 			_set_double_expr("throw")
 			_zoom_inset_panel.visible = true
-			_zoom_inset_title.text = "THROWN OUT OF THE GLASS (2.2x)"
+			_zoom_inset_title.text = "THROWN OUT OF THE GLASS (1.85x)"
 			_paper_ball_node.visible = true
 			_paper_ball_pos = Vector2(342.0, 134.0)
 			_paper_ball_node.position = _paper_ball_pos

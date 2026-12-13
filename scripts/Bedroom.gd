@@ -5,7 +5,7 @@ const DOOR_POS := Vector2(76.0, 154.0)
 const LAMP_POS := Vector2(276.0, 166.0)
 const LAMP_INTERACT_RADIUS := 54.0
 const SHOWCASE_POS := Vector2(346.0, 188.0)
-const SHOWCASE_INTERACT_RADIUS := 64.0
+const SHOWCASE_INTERACT_RADIUS := 56.0
 
 var _tex := {}
 var _lamp_sprite: Sprite2D
@@ -14,6 +14,8 @@ var _lamp_modal: MiniatureTaskModal
 var _lamp_won_pending_restore: bool = false
 var _showcase_sprite: Sprite2D
 var _showcase_mat: ShaderMaterial
+var _showcase_hint_node: Node2D
+var _showcase_pulse_t: float = 0.0
 var _double_seq: MiniatureDoubleSequence = null
 
 
@@ -71,18 +73,52 @@ func _ready() -> void:
 			_showcase_mat.set_shader_parameter("outline_color", Color("#a8d6ff"))
 			_showcase_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 			_showcase_sprite.material = _showcase_mat
+		if sc_body != null:
+			_showcase_hint_node = Node2D.new()
+			_showcase_hint_node.name = "ShowcaseDoubleHint"
+			_showcase_hint_node.position = Vector2(0.0, -56.0)
+			_showcase_hint_node.z_index = 2
+			_showcase_hint_node.visible = false
+			_showcase_hint_node.draw.connect(_draw_showcase_hint)
+			sc_body.add_child(_showcase_hint_node)
 	if _backdrop != null:
 		_backdrop.queue_redraw()
 
 
 func _process(delta: float) -> void:
 	super._process(delta)
+	var dt := minf(delta, 0.05)
+	_showcase_pulse_t += dt
 	if _lamp_mat != null and player != null:
 		var show_outline := not _modal_open and _can_interact_lamp() and player.global_position.distance_to(_lamp_world_pos()) <= LAMP_INTERACT_RADIUS
 		_lamp_mat.set_shader_parameter("outline_alpha", 1.0 if show_outline else 0.0)
+	var can_sc := _can_inspect_showcase()
+	if _showcase_hint_node != null:
+		_showcase_hint_node.visible = can_sc and not _modal_open
+		if _showcase_hint_node.visible:
+			_showcase_hint_node.queue_redraw()
 	if _showcase_mat != null and player != null:
-		var show_sc := not _modal_open and _can_inspect_showcase() and player.global_position.distance_to(_showcase_world_pos()) <= SHOWCASE_INTERACT_RADIUS
-		_showcase_mat.set_shader_parameter("outline_alpha", 1.0 if show_sc else 0.0)
+		if not _modal_open and can_sc:
+			var near_sc := player.global_position.distance_to(_showcase_world_pos()) <= SHOWCASE_INTERACT_RADIUS
+			if near_sc:
+				_showcase_mat.set_shader_parameter("outline_color", Color("#ffe08a"))
+				_showcase_mat.set_shader_parameter("outline_alpha", 1.0)
+				if _dialogue_panel != null and _dialogue_panel.visible and _dialogue_label != null and "miniature showcase" in _dialogue_label.text:
+					_dialogue_panel.visible = false
+			else:
+				_showcase_mat.set_shader_parameter("outline_color", Color("#a8d6ff"))
+				_showcase_mat.set_shader_parameter("outline_alpha", 0.42 + 0.34 * sin(_showcase_pulse_t * 4.5))
+		else:
+			_showcase_mat.set_shader_parameter("outline_alpha", 0.0)
+
+
+func _draw_showcase_hint() -> void:
+	if _showcase_hint_node == null:
+		return
+	var pulse := 0.55 + 0.35 * sin(_showcase_pulse_t * 4.2)
+	_showcase_hint_node.draw_rect(Rect2(-6.0, -14.0, 12.0, 18.0), Color(0.18, 0.09, 0.30, 0.55 * pulse))
+	_showcase_hint_node.draw_rect(Rect2(-2.0, -9.0, 2.0, 2.0), Color(1.0, 0.28, 0.36, 0.85 * pulse))
+	_showcase_hint_node.draw_rect(Rect2(1.0, -9.0, 2.0, 2.0), Color(1.0, 0.28, 0.36, 0.85 * pulse))
 
 
 func _can_interact_lamp() -> bool:
@@ -98,7 +134,7 @@ func _lamp_world_pos() -> Vector2:
 
 func _can_inspect_showcase() -> bool:
 	var gs := _get_game_state()
-	if gs == null:
+	if gs == null or _is_restoring:
 		return false
 	return bool(gs.lamp_puzzle_solved) and not bool(gs.miniature_double_seen)
 
@@ -113,7 +149,7 @@ func _get_room_interactable() -> Dictionary:
 	if _can_interact_lamp() and player.global_position.distance_to(_lamp_world_pos()) <= LAMP_INTERACT_RADIUS:
 		return {"type": "lamp_puzzle", "label": "E - Use Table Lamp (First Ripple)"}
 	if _can_inspect_showcase() and player.global_position.distance_to(_showcase_world_pos()) <= SHOWCASE_INTERACT_RADIUS:
-		return {"type": "showcase_double", "label": "E - Inspect Miniature Showcase"}
+		return {"type": "showcase_double", "label": "E / Click - Inspect Miniature Showcase"}
 	return {}
 
 
@@ -154,6 +190,10 @@ func _open_miniature_double_sequence() -> void:
 		return
 	if _double_seq != null and is_instance_valid(_double_seq):
 		return
+	if player != null:
+		var look_dir := _showcase_world_pos() - player.global_position
+		if look_dir.length_squared() > 1.0:
+			player.set_facing(look_dir)
 	_play_sfx("ui", "interact")
 	set_modal_open(true)
 	if _hud_layer != null:
@@ -167,6 +207,8 @@ func _on_miniature_double_finished() -> void:
 	if _hud_layer != null:
 		_hud_layer.visible = true
 	set_modal_open(false)
+	if player != null:
+		player.set_emotion(Player.Emotion.FEARED)
 	var gs := _get_game_state()
 	if gs != null:
 		gs.miniature_double_seen = true

@@ -78,10 +78,17 @@ func _run_checks() -> void:
 	seq.queue_free()
 	await process_frame
 
-	# 2. Verify Bedroom showcase hook triggers embedded sequence cleanly
+	# 2. Verify full post-lamp -> gravity restored -> walk toward showcase -> inspect -> MiniatureDoubleSequence chain in Bedroom
 	var am := root.get_node_or_null("AudioManager")
 	if am != null and am.has_method("PlayMusic"):
 		am.PlayMusic("calm")
+	if gs != null:
+		gs.story_step = 3
+		gs.chit_collected = true
+		gs.add_item("chit_riddle")
+		gs.lamp_puzzle_solved = false
+		gs.miniature_double_seen = false
+
 	var bed_ps := load("res://scenes/Bedroom.tscn") as PackedScene
 	var bed := bed_ps.instantiate() as RoomBase
 	_assert(bed != null, "Bedroom.tscn should instantiate cleanly")
@@ -91,17 +98,50 @@ func _run_checks() -> void:
 	root.add_child(bed)
 	await process_frame
 
-	bed.player.position = Vector2(346.0, 198.0)
-	var inter: Dictionary = bed.call("_get_room_interactable")
-	_assert(String(inter.get("type", "")) == "showcase_double", "Expected showcase_double interactable near showcase after lamp solved, got: %s" % str(inter))
+	# Before solving lamp, showcase must NOT be inspectable
+	bed.player.global_position = bed.room_world.to_global(Vector2(346.0, 198.0))
+	_assert(not bed.call("_can_inspect_showcase"), "Showcase must stay locked before lamp puzzle is solved")
+	_assert(String(bed.call("_get_room_interactable").get("type", "")) != "showcase_double", "Showcase interactable must stay hidden before lamp solve")
 
-	bed.call("_open_miniature_double_sequence")
+	# Solve lamp puzzle at table lamp -> triggers story_step 4 and 1.2s restore_gravity()
+	bed.player.global_position = bed.room_world.to_global(Vector2(276.0, 182.0))
+	bed.call("_open_lamp_puzzle")
 	await process_frame
-	_assert(bed._double_seq != null and is_instance_valid(bed._double_seq), "Bedroom should launch embedded MiniatureDoubleSequence")
+	var lamp_modal: MiniatureTaskModal = bed.get("_lamp_modal")
+	_assert(lamp_modal != null, "Bedroom lamp puzzle modal should open")
+	if lamp_modal != null:
+		lamp_modal.puzzle.call("_finish_current_stage", MiniaturePuzzle.Stage.INTRO, MiniaturePuzzle.Stage.POUR)
+		await create_timer(1.35).timeout
+
+	# Mid-gravity-restore (_is_restoring == true), showcase must still stay locked
+	_assert(bed.get("_is_restoring"), "Expected restore_gravity() to be actively animating right after lamp modal closes")
+	bed.player.global_position = bed.room_world.to_global(Vector2(346.0, 198.0))
+	_assert(not bed.call("_can_inspect_showcase"), "Showcase must stay locked while gravity is still restoring")
+
+	# Wait for restore_gravity() to settle cleanly, then place Girl back at lamp (70px away)
+	await create_timer(1.35).timeout
+	_assert(not bed.get("_is_restoring"), "Gravity restore animation should finish cleanly")
+	bed.player.global_position = bed.room_world.to_global(Vector2(276.0, 188.0))
+	await process_frame
+	_assert(gs != null and gs.story_step == 4 and gs.lamp_puzzle_solved, "Lamp task should set story_step == 4 and lamp_puzzle_solved")
+	_assert(bed._showcase_hint_node != null and bed._showcase_hint_node.visible, "Showcase silhouette glint should beckon once gravity is restored")
+	_assert(bed.call("_get_room_interactable").is_empty(), "Girl at lamp (70px away) must walk toward showcase before prompt activates")
+
+	# Walk Girl toward the miniature showcase -> showcase interactable activates immediately & click/E launches animation
+	bed.player.global_position = bed.room_world.to_global(Vector2(346.0, 198.0))
+	await process_frame
+	var inter: Dictionary = bed.call("_get_room_interactable")
+	_assert(String(inter.get("type", "")) == "showcase_double", "Expected showcase_double interactable after walking to showcase, got: %s" % str(inter))
+
+	bed.call("_on_room_click_custom", Vector2(346.0, 140.0))
+	await process_frame
+	_assert(bed._double_seq != null and is_instance_valid(bed._double_seq), "Clicking/inspecting showcase after gravity restore should launch embedded MiniatureDoubleSequence")
 	bed._double_seq.call("_finish_sequence")
 	await process_frame
 	_assert(gs != null and gs.miniature_double_seen, "Finishing showcase inspection should set GameState.miniature_double_seen = true")
+	_assert(bed.player._current_emotion == Player.Emotion.FEARED, "Girl should look Feared in Bedroom after seeing miniature double note")
 	_assert(bed._get_room_interactable().is_empty(), "Showcase should not re-trigger after miniature_double_seen")
+	_assert(bed._showcase_hint_node == null or not bed._showcase_hint_node.visible, "Showcase glint should hide after inspection")
 
 	bed.queue_free()
 	await process_frame
