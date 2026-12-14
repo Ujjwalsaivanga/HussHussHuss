@@ -1,224 +1,211 @@
 # The Butterfly Effect
 
-> One small tilt in a miniature world turns an ordinary house upside down.
+> One tiny tilt in a miniature world turns an entire house upside down.
 
-Built for the jam theme **"Small Beginnings"**.
-
----
-
-## Story (Spoiler-Free)
-
-You wake up in a quiet house where something feels slightly off—gravity itself is inverted, the attic is pitch black, and a tiny miniature room in your bedroom holds a strange connection to the real house around you. Alongside your orange cat, you explore the attic, bedroom, living room, and kitchen to uncover notes, fix broken household mechanisms, and restore order before the house's darker presence catches up to you.
-
-### What Makes It Interesting
-- **A "Small Beginning" with House-Wide Consequences:** A tiny shift inside a miniature model ripples outward into inverted rooms, floating furniture, flickering lights, and escalating supernatural events.
-- **2D Top-Down 3/4 Exploration + Tactile Mini-Games:** Every major object opens a dedicated interactive panel—sweeping cobwebs with the mouse, balancing a 2.5D seesaw puzzle, turning leaking sink valves by audio-visual feedback, pulling a tablecloth, and dialing a 4-digit combination lock.
-- **Expressive Pixel Characters & Companion AI:** The protagonist blinks and shifts facial emotions (`NEUTRAL`, `HAPPY`, `SAD`, `FEARED`), while her cat trails her path across rooms.
-- **Dynamic Audio & Atmosphere:** Calm storybook themes gradually give way to unsettling drones, periodic light flickers, scripted cutscenes, and a multi-room chase sequence.
+**The Butterfly Effect** is a 2D pixel-art mystery adventure built in **Godot 4.8** by **Team Anvaya** for **Game Jam Hyderabad 2026** around the theme **"Small Beginnings"**.
 
 ---
 
-## Implemented Features
+## Storyline Brief (Spoiler-Free)
 
-- **4-Act Interactive Intro (`scenes/IntroSequence.tscn`):** Sets up the house and the reality-tilting miniature event before dropping into gameplay.
-- **4 Connected Rooms:**
-  - **Attic (`scenes/Attic.tscn`):** Darkness lighting circle (`PointLight2D`), wall torch holder, floating broom, interactive cobweb sweeping, and ladder hatch down to the Bedroom.
-  - **Bedroom (`scenes/Bedroom.tscn`):** Bed, table lamp (2.5D seesaw mini-game), miniature showcase (`MiniatureDoubleSequence`), 5-difference notice board puzzle, combination-locked vintage suitcase, dresser drawer with golden key, and a wall hook for the restored dreamcatcher.
-  - **Living Room (`scenes/LivingRoom.tscn`):** Fireplace spark mini-game, rolling wooden cart, Mom's box on top of the cupboard, and doorways/stairs to the Bedroom and Kitchen.
-  - **Kitchen (`scenes/Kitchen.tscn`):** Fridge H2O note, 3-valve leaking sink puzzle with dynamic water/puddle effects, wet note pickup under the drain, counter tablecloth pull & glowing code chit, hiding spot, and locked back exit door.
-- **Bag / Inventory & Item Combining:** Single quick-slot HUD in the top-right plus an expandable Bag panel (`I` or `Shift+B`) to inspect/equip items and combine parts into a restored item.
-- **Hide-and-Seek & Final Chase (`HideAndSeekController`, `FinalChaseController`):** House-wide weird events, cutscene sequence, counterpart pursuit (`CounterpartChaser`) across rooms, obstacle hopping (`Space`), and escape lock unlocking.
-- **Procedural Audio & Ambient Flicker (`AudioManager`, `StoryAudio`, `FlickerManager`):** Dynamic music transitions, pooled SFX categories (`UI`, `World`, `Story`, `Footsteps`), and periodic ambient light flickers.
+On a quiet afternoon, a girl and her orange tabby cat pull an old cardboard box out from under her bed and uncover a delicate glass miniature replica of her own bedroom. When she gently nudges one tiny corner of the model, the miniature tilts back on its own—and the real house answers in kind. Gravity flips, the floor gives way, and both of them tumble into a darkened, upside-down attic.
+
+To set the house right, she must piece clues together across four connected rooms—lighting the attic, solving a physical counterbalance mechanism, repairing what breaks along the way, and restoring a missing keepsake. Yet setting gravity back to normal is only the beginning: once she looks closer at the miniature room, something inside it notices her back, and an escalating series of uncanny glitches turns a simple puzzle house into a desperate race to escape.
+
+### Core Highlights
+- **Thematic Core ("Small Beginnings"):** Every major consequence—inverted gravity, flooded pipes, uncanny notes, and the final nightmare—ripples outward from a single small interaction with a miniature room.
+- **Four-Room Top-Down 3/4 Exploration:** Seamless transitions between the **Attic**, **Bedroom**, **Living Room**, and **Kitchen**, complete with trailing orange cat AI (`Cat.gd`) and reactive facial emotions (`NEUTRAL`, `HAPPY`, `SAD`, `FEARED`).
+- **Tactile Interactive Minigames:** Click-and-drag cobweb sweeping, spark-dragging fire ignition, 2.5D seesaw gravity balancing, 3-valve pipe alignment, tablecloth physics revealing hidden codes, spot-the-difference photo inspection, and a 4-digit suitcase lock.
+- **Escalating Horror & Multi-Room Chase:** Scripted cutscenes, dynamic light blackouts (`FlickerManager`), house-wide audio-visual disturbances (`HideAndSeekController`), and a tense pathfinding pursuit (`FinalChaseController` + `CounterpartChaser`) with obstacle hopping.
+- **Adaptive Multi-Bus Audio:** Crossfading/hard-cut music state machine (`intro_calm`, `calm`, `dramatic`, `unsettling`, `puzzle`, `chase`), spatial panner whispers, looping room ambience, and procedural DSP SFX.
 
 ---
 
 ## Controls
 
-Controls are handled directly in GDScript (`scripts/Player.gd`, `scripts/RoomBase.gd`, `scripts/IntroSequence.gd`, and task panels) rather than `project.godot` InputMap actions.
+Controls are handled directly in GDScript (`scripts/Player.gd`, `scripts/RoomBase.gd`, `scripts/IntroSequence.gd`, and modal task scripts).
 
 ### Gameplay Controls
 | Input | Action |
 | --- | --- |
-| `W A S D` / `Arrow Keys` | Move character (4/8-directional, normalized diagonal speed) |
-| `E` | Interact with highlighted object / climb ladders / use doors & stairs |
-| `Left Click` | Click nearby interactables, doors, inventory slot, or mini-game controls |
+| `W A S D` / `Arrow Keys` | Move character (8-directional, normalized diagonal speed) |
+| `E` | Interact with highlighted objects, climb ladders, or use doors & stairs |
+| `Left Click` | Click nearby interactables, doors, inventory slot, or minigame controls |
 | `Right Click` / `Shift + Left Click` | Reverse valve rotation in the Kitchen sink puzzle |
-| `Space` / `Enter` | Advance or close dialogue box |
+| `Space` / `Enter` | Advance or dismiss dialogue |
 | `Space` (during Final Chase) | Hop over low obstacles |
-| `I` or `Shift + B` | Toggle Bag / Inventory panel (also clickable via top-right slot) |
-| `Esc` | Close Bag panel (or skip intro during `IntroSequence`) |
-| Hold `Space` (`0.85s`) | Skip intro / warning cutscene |
+| `I` or `Shift + B` | Toggle Bag / Inventory drawer (or click the top-right slot) |
+| `Esc` | Close active panels / Bag (or skip intro during `IntroSequence`) |
+| Hold `Space` (`0.85s`) | Skip cutscenes |
 
-### Debug / Developer Shortcuts (`RoomBase.gd`, `Kitchen.gd`)
+### Accessibility & Player Settings
+Saved automatically to `user://chase_settings.cfg` via `GameState`:
+- **Mute Audio** (`MainMenu -> Settings`)
+- **Player Speed Multiplier** (`0.6x`–`1.8x` in `MainMenu -> Settings`)
+- **Reduce Shake & Flicker** (toggleable in Finale HUD / Pause menu to cap screen shake and flashing)
+
+<details>
+<summary><strong>Playtest & Debug Shortcuts (Built into RoomBase & Kitchen)</strong></summary>
+
 | Key | Effect |
 | --- | --- |
 | `1` / `2` / `3` / `4` | Warp to Attic / Bedroom / Living Room / Kitchen |
-| `G` | Toggle gravity flipped / normal (`story_step` 0 vs 4) |
-| `V` | Trigger warning cutscene |
-| `5` | Jump to Kitchen sink task |
-| `6` | Complete/skip Kitchen sink puzzle |
-| `7` | Jump to Bedroom notice board |
-| `8` | Jump to Kitchen tablecloth |
-| `9` | Jump to Bedroom suitcase |
-| `0` | Jump to Living Room cupboard box |
-| `M` | Jump to Dreamcatcher + Tassel merge in Bag |
+| `G` | Toggle upside-down gravity (`story_step` `0` vs `4`) |
+| `V` | Trigger Kitchen leak warning cutscene |
+| `0` | Jump to Living Room Cupboard Box on the rolling cart |
+| `5` | Jump to Kitchen Sink task (`at_sink`) |
+| `6` | Mark Kitchen Sink puzzle solved |
+| `7` | Jump to Bedroom Notice Board (`at_board`) |
+| `8` | Jump to Kitchen Tablecloth (`at_cloth`) |
+| `9` | Jump to Bedroom Suitcase (`at_suitcase`) |
+| `M` | Jump to Bag Dreamcatcher + Tassel merge (`at_merge`) |
 | `K` | Start Hide-and-Seek sequence |
-| `J` | Jump to Golden Key drawer sequence |
-| `B` (without Shift) | Start Final Chase debug run |
-| `L` | Jump directly to locked Kitchen back door in Final Chase |
+| `J` | Jump to Post-Hide-and-Seek Bedroom crash & Golden Key flow |
+| `B` (without Shift) | Jump into Final Chase (`Bedroom`) |
+| `L` | Jump to Kitchen Back Door escape segment in Final Chase |
+
+</details>
 
 ---
 
-## How to Run
+## How to Run & Deploy
 
 ### Requirements
 - **Godot Engine `4.8.stable.official`** (`6b1d9928d`, `GL Compatibility` renderer)
 
-### Open & Play
-1. Clone or download the repository and switch to the active branch (`ujjwal`).
-2. Open **Godot 4.8** and click **Import**, then select `project.godot` in the project root.
-3. Wait for Godot to finish importing assets (`.png`, `.wav`, `.ogg`, `.jpg`).
-4. Press **F5** (or click **Run Project**) to start from `res://scenes/IntroSequence.tscn`.
+### Run Locally
+1. Clone the repository:
+   ```sh
+   git clone https://github.com/Ujjwalsaivanga/HussHussHuss.git
+   cd HussHussHuss
+   ```
+2. Open **Godot 4.8**, click **Import**, select `project.godot`, wait for asset import to finish, and press **F5** (launches `res://scenes/MainMenu.tscn`).
+3. Or launch directly from the command line:
+   ```sh
+   # Fullscreen (default project setting: 640x360 viewport with integer scaling)
+   /path/to/Godot --path .
 
-> **Export Note:** No `export_presets.cfg` file is currently configured in the repository. Before creating a public Web or Desktop export, add export presets in **Project → Export** and disable the `McpInteractionServer` autoload (`res://mcp_interaction_server.gd`) in `project.godot`.
+   # Windowed mode for screen-sharing or testing
+   /path/to/Godot --path . --windowed
+   ```
+
+### Build & Deploy (Web / Desktop)
+No `export_presets.cfg` is checked in so contributors can choose target platforms locally:
+1. Open `project.godot` in Godot 4.8 and install **Export Templates** (`Editor -> Manage Export Templates`).
+2. Open **Project -> Export -> Add...**:
+   - **Web (HTML5):** Export `index.html` + `.pck` / `.wasm` into an output folder (e.g., `build/web/`) and upload as a `.zip` to **itch.io** (enable *SharedArrayBuffer* / standard threads as configured) or deploy statically via **GitHub Pages** / **Vercel** / **Cloudflare Pages**.
+   - **Desktop (Windows / macOS / Linux):** Add the matching platform preset and export a standalone executable/`.app`.
+3. `project.godot` ships with only runtime gameplay autoloads (`AudioManager`, `StoryAudio`, `GameState`, `FlickerManager`)—no editor/automation plugins need to be stripped before export.
 
 ---
 
-## Folder Structure
+## How the Game Is Built (Architecture)
 
+### Core Runtime & Autoload Singletons (`project.godot`)
+- **`GameState` (`scripts/GameState.gd`):** Single source of truth for `story_step` (`0..13`), `current_room`, `spawn_tag`, progression flags (`torch_lit`, `lamp_puzzle_solved`, `sink_fixed`, `board_solved`, `suitcase_unlocked`, `dreamcatcher_restored`, `dreamcatcher_hung`, `golden_key_collected`, `chase_active`), inventory/combine state, signals (`story_step_changed`, `gravity_restored`, `inventory_changed`, `objective_changed`, `dialogue_requested`, `chase_ready`), and settings persistence.
+- **`AudioManager` (`src/audio/AudioManager.gd`) & `StoryAudio` (`src/audio/StoryAudio.gd`):**
+  - Builds runtime audio bus routing: `Master -> {Music, Voice, SFX -> {UI, World, Story, Footsteps, Spatial}}`.
+  - Pre-allocates a **10-player SFX pool** with priority stealing (`UI/Voice=10`, `Story=9`, `World=5`, `Footsteps=2`), isolated stream duplication for `LOOP_FORWARD` ambience (`fire_crackle`, `light_buzz`, `house_rumble`, `breath_heavy`), stereo panner support (`SFX/Spatial`), 0.8s music crossfades, and hard cuts + pitch/volume urgency scaling during the Final Chase.
+- **`FlickerManager` (`scripts/FlickerManager.gd`):** Group-driven (`"flickerable"`) ambient and emergency red lighting flicker, brief blackouts, and bulb-pop audio cues with shake/flash capping when accessibility mode is enabled.
+
+### Scene & Room Pipeline
+- **Entry & Cutscenes:** `MainMenu` (`scenes/MainMenu.tscn`, WebM/Ogg Theora intro video + Settings) -> `IntroSequence` (`scripts/IntroSequence.gd`, 4-act overworld & Pokémon-style inspect card simulation) -> `Attic`. Also features `BoxVideoCutscenePanel` (cupboard box note) and `MiniatureDoubleSequence` (zoom-in double reveal + paper message).
+- **`RoomBase` (`scripts/RoomBase.gd`):** Shared base class inherited by `Attic.gd`, `Bedroom.gd`, `LivingRoom.gd`, and `Kitchen.gd`. Drives:
+  - Dynamic upside-down gravity flip (`room_world.scale.y = -1`, reflected spawn & companion cat bounds, eased `restore_gravity()` animation).
+  - Y-sorted furniture colliders (`ROOM_FURNITURE_DB`), shader outline highlights on nearby interactables, HUD objective/dialogue box, top-right quick slot + expandable Bag drawer (`[B]`/`[I]`), and fly-to-inventory tweens.
+- **2.5D Miniature Puzzle Subsystem (`src/miniature/`):** Self-contained stages (`Stage.INVERTED_INTRO`, `Stage.POUR`, `Stage.SEESAW`, `Stage.RELAY`), launched inside rooms via `MiniatureTaskModal`. During gameplay, solving `Stage.SEESAW` at the Bedroom Table Lamp restores house gravity (`story_step -> 4`).
+- **Horror Sequences (`scripts/HideAndSeekController.gd`, `scripts/FinalChaseController.gd`, `scripts/CounterpartChaser.gd`):** Scripted house disturbances (`knock_1..3`, `bedroom_crash`, `frame_drop`), kitchen countdown & cutscene transition, breadcrumb-following counterpart pursuit across rooms, hoppable chase obstacles, and padlocked back-door escape.
+
+### Procedural Asset Synthesis Pipeline
+All `.wav` sound effects, whisper cues, supporting loops (`intro_calm.wav`, `dramatic.wav`, `puzzle.wav`), and 2.5D miniature tile sprites (`assets/sprites/miniature/*.png`) were procedurally synthesized via Python DSP/pixel scripts (44.1 kHz 16-bit PCM WAVs with equal-power loop crossfades and DC/edge click removal) alongside hand-authored/team pixel art and `.ogg` stems (`calm.ogg`, `unsettling.ogg`, `chase.ogg`).
+
+### Folder Structure
 ```text
 .
-├── .agents/          # Antigravity agent skills (e.g. game-audio) and workflow config
-├── assets/           # Pixel art, cutscenes, item icons, music (.ogg/.wav), SFX, and voice lines
-│   ├── attic/        # Attic walls, floor, broom, cobwebs, torch frames, chits
-│   ├── audio/        # music/, sfx/{ui,world,story,footsteps}/, and voice/
-│   ├── bedroom/      # Room shell, furniture, notice board, suitcase, dreamcatcher, miniature sprites
-│   ├── characters/   # Girl, cat, and counterpart sprites
-│   ├── cutscenes/    # Kitchen door cutscene sprite sheets and audio
-│   ├── items/        # Inventory item sprites (tassel, golden key, torches)
-│   ├── kitchen/      # Kitchen walls/floor, sink, fridge, tablecloth
-│   ├── living/       # Living room walls, fireplace frames, cart, furniture, box cutscene frames
-│   └── sprites/      # 2.5D miniature puzzle tiles and character sheet
-├── data/             # JSON puzzle data (board_differences.json)
-├── docs/             # Project notes and audio checklist
-├── scenes/           # Godot .tscn scenes for rooms, player, cat, intro, and UI panels
-├── scripts/          # Core GDScript gameplay, room controllers, puzzles, chase, and GameState
-├── skills/           # Workspace skill directory
-├── src/              # Modular subsystems: audio/ (AudioManager, StoryAudio) and miniature/ (2.5D puzzles)
-├── tests/            # Verification and test scripts/scenes
-├── CREDITS.md        # Asset attribution and license tracking
-├── mcp_interaction_server.gd  # Local MCP debug/automation server autoload
-├── plan.md           # Design notes and confirmed layout/mechanics details
-└── project.godot     # Engine configuration (640x360 viewport, integer scaling, autoloads)
+├── assets/
+│   ├── attic/             # Attic room art, broom, cobwebs, torches, chits
+│   ├── audio/
+│   │   ├── music/         # calm.ogg, unsettling.ogg, chase.ogg, intro_calm.wav, dramatic.wav, puzzle.wav
+│   │   ├── sfx/           # ui/, world/, story/, footsteps/ WAV sound effects
+│   │   └── voice/         # Character voice & whisper cues
+│   ├── bedroom/           # Bedroom art, notice board, suitcase, dreamcatcher, miniature showcase
+│   ├── characters/        # Girl, cat, and counterpart sprite sheets
+│   ├── cutscenes/         # Main menu video, kitchen door, and box video cutscene assets
+│   ├── items/             # Inventory item icons (torches, tassel, golden key)
+│   ├── kitchen/           # Kitchen tiles, sink, fridge, tablecloth
+│   ├── living/            # Living room walls/floor, fireplace animation, cart, furniture
+│   └── sprites/           # 2.5D miniature puzzle tiles and player blink/idle sheet
+├── data/                  # board_differences.json (5-difference notice board spec)
+├── docs/                  # Internal notes & audio checklist
+├── scenes/                # MainMenu, IntroSequence, Attic, Bedroom, LivingRoom, Kitchen, Player, Cat, UI panels
+├── scripts/               # Gameplay, room logic, puzzles, controllers, GameState, FlickerManager
+├── src/
+│   ├── audio/             # AudioManager.gd, StoryAudio.gd
+│   └── miniature/         # Standalone & modal 2.5D miniature puzzle levels
+├── tests/                 # Headless Godot verification scripts and test scenes
+├── CREDITS.md             # Asset source & license attribution table
+├── LICENSE                # MIT License for source code
+├── plan.md                # Master design & integration notes
+└── project.godot          # Engine config (640x360 viewport, integer scaling, autoloads)
 ```
 
 ---
 
-## How It Works
+## Testing & Verification
 
-### Rooms & Interactions
-- **`GameState` (`scripts/GameState.gd`):** Global autoload holding `story_step`, `current_room`, `spawn_tag`, boolean progression flags (`torch_lit`, `lamp_puzzle_solved`, `sink_fixed`, `board_solved`, `suitcase_unlocked`, `dreamcatcher_restored`, `golden_key_collected`, `chase_active`, etc.), `inventory`, `held_item`, and signals (`story_step_changed`, `gravity_restored`, `inventory_changed`, `dialogue_requested`).
-- **`RoomBase` (`scripts/RoomBase.gd`):** Base class extended by `Attic.gd`, `Bedroom.gd`, `LivingRoom.gd`, and `Kitchen.gd`. It handles Y-sorting, gravity-flip visual inversion (`room_world`), exit areas, HUD/objective/dialogue display, top-right inventory slot + Bag panel, fly-to-inventory animations, and ambient flicker hooks.
-- **Room-Specific Logic:** Each room overrides `_get_room_interactable()`, `_on_room_interact()`, and `_on_room_click_custom()` to expose proximity prompts and open modal mini-games (`MiniatureTaskModal`, `KitchenTaskPanel`, `DustSweepPanel`, `NoticeBoardPanel`, `LightTorchPanel`, `BedroomDrawerPanel`).
+Headless verification suites in `tests/` can be executed directly with Godot 4.8:
 
-### Adding a New Room or Task
-- **New Room:**
-  1. Create a scene in `scenes/` whose root extends `RoomBase` (`scripts/RoomBase.gd`).
-  2. Register its scene path in `GameState.ROOM_SCENES` (`scripts/GameState.gd`).
-  3. Define exit entries in the new room (and matching entrance exits in adjacent rooms) using `spawn_tag` / `target_tag`.
-- **New Task / Mini-Game:**
-  1. Add progression flags to `scripts/GameState.gd`.
-  2. Create a modal/panel script in `scripts/` (or a `MiniaturePuzzle.Stage` in `src/miniature/`).
-  3. Wire proximity detection in the target room's `_get_room_interactable()` and trigger it inside `_on_room_interact()`.
+```sh
+GODOT=/path/to/Godot
 
----
+"$GODOT" --headless --path . --script res://tests/verify_intro.gd
+"$GODOT" --headless --path . --script res://tests/verify_member2_sound.gd
+"$GODOT" --headless --path . --script res://tests/verify_opening.gd
+"$GODOT" --headless --path . --script res://tests/verify_miniature_double.gd
+"$GODOT" --headless --path . res://tests/audio_test.tscn -- --run-cp2-tests
+"$GODOT" --headless --path . res://tests/story_sequence_test.tscn
+"$GODOT" --headless --path . res://src/miniature/MiniaturePuzzle.tscn -- --test-stages
+```
 
-## Screenshots
-
-> **TODO:** Add final gameplay screenshots to `docs/screenshots/` and update the links below.
-
-- `![Intro Sequence](TODO: path/to/intro.png)`
-- `![Attic](TODO: path/to/attic.png)`
-- `![Bedroom](TODO: path/to/bedroom.png)`
-- `![Living Room](TODO: path/to/living_room.png)`
-- `![Kitchen](TODO: path/to/kitchen.png)`
+*(Note: `tests/verify_box_and_sink.gd` and `tests/kitchen_tasks_test.gd` are legacy/WIP test scripts from earlier iterations and are superseded by the suites above.)*
 
 ---
 
-## Known Issues & Unfinished Work
+## Team & Roles — Team Anvaya
 
-- **No Export Presets:** `export_presets.cfg` is not yet created; `McpInteractionServer` is still active in `project.godot` autoloads and should be removed/disabled before shipping a public build.
-- **Placeholder Fallbacks:** Several scripts retain `_create_placeholder_tex` fallbacks for minor props/textures if an asset fails to load.
-- **Pending Attributions:** `CREDITS.md` still has `_TBD_` entries for user-supplied music (`calm.ogg`, `unsettling.ogg`, `chase.ogg`), voice lines, and some team-supplied sprites.
-- **Minor Runtime Warnings:** `GameState.gd` has an unused `chase_ready` signal warning, and `AudioManager.gd` creates `Music`, `SFX`, and `Voice` audio buses dynamically at runtime.
-- **Design Open Items (`plan.md`):** Whether the attic's top balcony is interactive or decorative is not finalized.
-
----
-
-## Team & Roles
-
-> **TODO:** Fill in each team member's specific role(s) (Programming, Art, Audio, Narrative, Level Design).
-
-- **ujjwal (`ujjwalsaivanga`)** — *TODO*
-- **Hari Sanjana** — *TODO*
-- **Vasist05** — *TODO*
-- **Geetasree** — *TODO*
+- **Ujjwal (`ujjwalsaivanga`):** Game Concept, Narrative Cutscenes (`IntroSequence`, `MiniatureDoubleSequence`), 2.5D Gravity Puzzles (`MiniaturePuzzle`), Audio Engineering & DSP Synthesis (`AudioManager`, `StoryAudio`, SFX/music integration)
+- **Hari Sanjana (`Hari Sanjana`):** Lead Gameplay Systems, `MainMenu` & Settings, Room Flip & Cart Flow (`RoomBase`), `HideAndSeekController`, `FinalChaseController` + `CounterpartChaser` AI, `FlickerManager`, and Finale Sequences
+- **Vasist (`Vasist05`):** Puzzle Minigames (`KitchenTaskPanel` sink/valves/cloth, `NoticeBoardPanel` spot-the-difference, Suitcase `7392` lock), Bag/Inventory & Item Combining, World Mechanics & Documentation
+- **Geetasree (`Geetasree`):** Early Gameplay & Environment Prototyping
 
 ---
 
-## Credits
+## Contributing & Open-Source Notes
 
-Details tracked in [CREDITS.md](CREDITS.md):
+Contributions, bug fixes, new rooms/puzzles, accessibility improvements, and additional audio/art packs are welcome!
 
-- **Project-Generated Audio (`CC0 / Original`):**
-  - `assets/audio/music/{intro_calm,dramatic,puzzle}.wav` (Python synthesis)
-  - `assets/audio/sfx/ui/*`, `assets/audio/sfx/world/*`, `assets/audio/sfx/story/*`, `assets/audio/sfx/footsteps/*` (Python synthesis)
-- **User-Supplied Audio (*License TODO*):**
-  - `assets/audio/music/{calm,unsettling,chase}.ogg`
-  - `assets/audio/voice/{darling_hide,know_youre_in_there,ending_whisper}.wav`
-- **Sprites & Art:**
-  - `assets/sprites/miniature/{bark,crate,dirt_side,exit_door,gong,grass_top,plank,stone,stone_tile,tree,water_tile}.png` — Project-generated procedural pixel art (`CC0 / Original`)
-  - `assets/sprites/miniature/character_sheet.png` — Team-supplied character artwork (`Project-internal`)
-  - Room, character, item, and cutscene sprites (`assets/{attic,bedroom,living,kitchen,characters,items,cutscenes}/`) — Team-supplied (*License / Source TODO*)
-- **Fonts:** Godot default built-in UI font (no custom font files in repo)
-- **AI & Development Tools:**
-  - **Antigravity** (AI coding, debugging, audio/gameplay integration, and documentation assistance)
-  - *TODO: List any external AI art/audio generation tools used for sprites or voice lines, if applicable.*
+1. **Adding a Room:** Create a scene in `scenes/` extending `RoomBase` (`scripts/RoomBase.gd`), register it in `GameState.ROOM_SCENES`, and hook exit `spawn_tag` / `target_tag` coordinates.
+2. **Adding a Task:** Add progression booleans to `GameState.gd`, build a modal panel in `scripts/` (or add a stage to `src/miniature/MiniaturePuzzle.gd`), and expose proximity interaction via `_get_room_interactable()` / `_on_room_interact()`.
+3. **Submitting PRs:** Keep `git diff --check` clean, import new assets via Godot (`--headless --import --quit`), verify affected `tests/*.gd` / `tests/*.tscn` checks pass, and record new assets in [CREDITS.md](CREDITS.md).
+
+### Licensing & AI Disclosure
+- **Source Code:** Licensed under the [MIT License](LICENSE).
+- **Assets & Credits:** Tracked in [CREDITS.md](CREDITS.md). Code-generated `.wav` SFX, synthesized backing loops, and `assets/sprites/miniature/*.png` tiles are `CC0 / Original`; team-supplied artwork, cutscenes, `.ogg` stems (`calm.ogg`, `unsettling.ogg`, `chase.ogg`), and voice lines retain their attribution notes in [CREDITS.md](CREDITS.md).
+- **AI Tooling Disclosure (Hackathon Rule Transparency):** Development utilized AI coding assistance (Antigravity) for GDScript refactoring, debugging, headless test harnesses, procedural Python DSP audio synthesis, and documentation, alongside human-directed game design, puzzle creation, visual assets, and integration.
 
 ---
 
 <details>
-<summary><strong>Spoilers: Full Walkthrough & Puzzle Answers</strong></summary>
+<summary><strong>Spoilers: Complete Walkthrough & Puzzle Answers</strong></summary>
 
-1. **Attic (Darkness & First Clues):**
-   - Climb down the hatch to the **Bedroom**, then down the stairs to the **Living Room**.
-2. **Living Room (Firestick & Fireplace):**
-   - Climb the ladder above the fireplace to grab the unlit **Firestick** (`torch_unlit`).
-   - Interact with the **Fireplace** and drag the spark onto the logs to get the **Lit Firestick** (`torch_lit`).
-3. **Attic (Light & Broom & Cobweb):**
-   - Return to the **Attic** and place the **Lit Firestick** into the wall **Holder** to light the room.
-   - Climb the ladder to collect the floating **Broom** (`clean_broom`).
-   - Use the broom on the large **Cobweb** (drag to sweep at least 90% clear) to reveal the glowing **Chit Riddle** (`chit_riddle`).
-4. **Bedroom (Restore Gravity):**
-   - The riddle points to the **Table Lamp** above the bed (*"Too dim, you squint. Too bright, you blink. Find the middle..."*).
-   - Interact with the **Table Lamp** and complete the **2.5D Seesaw** mini-game (`Stage.SEESAW`) to restore normal gravity across the house.
-5. **Living Room (Mom's Box):**
-   - Push/align the rolling **Cart** under the cupboard (`cart_placed`), climb onto it, and open **Mom's Box** to obtain the **Half Dreamcatcher** (`dreamcatcher_broken` / `dreamcatcher_incomplete`).
-6. **Kitchen (Sink Leak & Wet Note):**
-   - Read the **H2O Note** on the **Fridge**: *"Hot rises, so Red looks to the sky. Cold sinks, so Blue looks to the ground. Green goes with the flow, and the flow runs to the right."*
-   - Open the **Leaking Sink** panel and turn the 3 valves to **`[UP, DOWN, RIGHT]`** (`SINK_SOLUTION = [0, 2, 1]`).
-   - Pick up the **Wet Note** (`wet_note`) from under the sink drain.
-7. **Bedroom (Notice Board):**
-   - The wet note points to the **Notice Board** beside the bed. Find all **5 differences** between the two photos (`Shelf item`, `Wall tapestry`, `Vase flowers`, `Sofa cushion`, `Mother necklace` in `data/board_differences.json`).
-8. **Kitchen (Tablecloth Code):**
-   - Pull the blue-checkered **Tablecloth** off the counter and pick up the glowing paper to get the 4-digit code: **`7392`**.
-9. **Bedroom (Suitcase & Restored Dreamcatcher):**
-   - Interact with the **Vintage Travel Suitcase** and enter **`7392`** to collect the **Crimson Tassel** (`tassel`).
-   - Open the **Bag** (`I` or `Shift+B`) and click **Join Tassel + Dreamcatcher** to create the **Whole Dreamcatcher** (`dreamcatcher_restored`).
-   - Hang it on the wall hook beside the Bedroom door (`dreamcatcher_hung`).
-10. **Hide-and-Seek & Final Escape:**
-    - Complete the **Hide-and-Seek** sequence (head to the Kitchen hiding spot when prompted).
-    - Open the **Bedroom Drawer** to collect the **Golden Key** (`golden_key`).
-    - During the **Final Chase**, run from the Counterpart (hopping low obstacles with `Space`) through the **Bedroom → Living Room → Kitchen** and unlock the **Kitchen Back Door** (`E`) to escape.
+1. **Attic -> Living Room (Firestick & Fireplace):** Climb down from the **Attic** to the **Bedroom** and down to the **Living Room**. Climb onto the fireplace ladder to pick up the **Firestick** (`torch_unlit`), interact with the **Fireplace**, and drag a spark onto the flame to light it (`torch_lit`).
+2. **Attic (Light, Broom & Cobweb):** Return to the **Attic**, place the lit torch into the wall **Holder**, grab the floating **Broom**, and sweep at least 90% of the **Cobweb** to uncover the glowing **Chit Riddle**.
+3. **Bedroom (Table Lamp -> Gravity Restore & Miniature Double):** Interact with the **Table Lamp** beside the bed and solve the **2.5D Seesaw** stage (`Stage.SEESAW`) to restore normal gravity. Then inspect the **Miniature Showcase** (`MiniatureDoubleSequence`) to witness your counterpart drop a paper note (`"I WILL REPLACE YOU SOON."`).
+4. **Living Room (Cart & Mom's Box):** Push/align the **Rolling Cart** beneath the cupboard, climb onto it, and open **Mom's Box** to collect the **Half Dreamcatcher** (`dreamcatcher_broken`) and trigger the Kitchen leak alert.
+5. **Kitchen (Leaking Sink & Wet Note):** Check the **Fridge H2O Note**, open the **Leaking Sink**, and align the 3 valves to **`[UP, DOWN, RIGHT]`** (`[0, 2, 1]`). Pick up the **Wet Note** (`wet_note`) revealed beneath the drain.
+6. **Bedroom (Spot the Difference):** Inspect the **Notice Board** beside the bed and spot all **5 differences** between the two photos to claim the dreamcatcher frame/hook clue.
+7. **Kitchen (Tablecloth Code):** Pull the blue-checkered **Tablecloth** off the counter and inspect the hidden chit for the 4-digit code: **`7392`**.
+8. **Bedroom (Suitcase & Restored Dreamcatcher):** Unlock the **Vintage Suitcase** with **`7392`** to obtain the **Crimson Tassel** (`tassel`). Open your **Bag** (`I` or `Shift+B`), select **Join Tassel + Dreamcatcher** (`dreamcatcher_restored`), and hang it on the wall nail beside the Bedroom door.
+9. **Hide-and-Seek -> Golden Key -> Final Chase:** Survive the **Hide-and-Seek** blackout in the Kitchen hiding spot, investigate the Bedroom crash and newly slid-open **Dresser Drawer** to grab the **Golden Key**, then sprint through **Bedroom -> Living Room -> Kitchen** (hopping obstacles with `Space`) to unlock the **Kitchen Back Door** (`E`) and escape.
 
 </details>
