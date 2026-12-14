@@ -40,8 +40,9 @@ Controls are handled directly in GDScript (`scripts/Player.gd`, `scripts/RoomBas
 
 ### Accessibility & Player Settings
 Saved automatically to `user://chase_settings.cfg` via `GameState`:
-- **Mute Audio** (`MainMenu -> Settings`)
+- **Audio Mute** (`MainMenu -> Settings`)
 - **Player Speed Multiplier** (`0.6x`–`1.8x` in `MainMenu -> Settings`)
+- **Touch Controls (`Auto` / `Always On` / `Off`)** (`MainMenu -> Settings` — automatically displays a multitouch virtual thumbstick, `USE [E]`, `HOP [Space]`, `BAG`, cutscene `SKIP`, and `< / >` valve buttons via `MobileTouchHUD` on phones/tablets)
 - **Reduce Shake & Flicker** (toggleable in Finale HUD / Pause menu to cap screen shake and flashing)
 
 <details>
@@ -90,11 +91,11 @@ Saved automatically to `user://chase_settings.cfg` via `GameState`:
    ```
 
 ### Build & Deploy (Web / Desktop)
-No `export_presets.cfg` is checked in so contributors can choose target platforms locally:
-1. Open `project.godot` in Godot 4.8 and install **Export Templates** (`Editor -> Manage Export Templates`).
-2. Open **Project -> Export -> Add...**:
-   - **Web (HTML5):** Export `index.html` + `.pck` / `.wasm` into an output folder (e.g., `build/web/`) and upload as a `.zip` to **itch.io** (enable *SharedArrayBuffer* / standard threads as configured) or deploy statically via **GitHub Pages** / **Vercel** / **Cloudflare Pages**.
-   - **Desktop (Windows / macOS / Linux):** Add the matching platform preset and export a standalone executable/`.app`.
+`export_presets.cfg` includes **Web** (single-threaded HTML5 for both phone and desktop browsers), **Windows Desktop**, and **macOS** presets:
+1. Open `project.godot` in Godot 4.8 and install **Export Templates** once via **Editor -> Manage Export Templates**.
+2. Export via **Project -> Export** or CLI (`--headless --export-release "Web" build/web/index.html`):
+   - **Web (Phone + PC Browser):** Uses `variant/thread_support=false` (`GL Compatibility`, `640x360` responsive canvas), so `build/web/` deploys cleanly to **GitHub Pages**, **Vercel**, **Netlify**, or **itch.io** without extra `COOP/COEP` headers.
+   - **Desktop (Windows / macOS):** Export standalone executables via the `Windows Desktop` or `macOS` presets.
 3. `project.godot` ships with only runtime gameplay autoloads (`AudioManager`, `StoryAudio`, `GameState`, `FlickerManager`)—no editor/automation plugins need to be stripped before export.
 
 ---
@@ -160,6 +161,7 @@ GODOT=/path/to/Godot
 
 "$GODOT" --headless --path . --script res://tests/verify_intro.gd
 "$GODOT" --headless --path . --script res://tests/verify_member2_sound.gd
+"$GODOT" --headless --path . --script res://tests/verify_mobile_touch.gd
 "$GODOT" --headless --path . --script res://tests/verify_opening.gd
 "$GODOT" --headless --path . --script res://tests/verify_miniature_double.gd
 "$GODOT" --headless --path . res://tests/audio_test.tscn -- --run-cp2-tests

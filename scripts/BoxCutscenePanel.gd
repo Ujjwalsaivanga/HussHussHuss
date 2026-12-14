@@ -246,6 +246,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			if _can_dismiss:
 				_dismiss()
+	elif event is InputEventMouseButton and event.pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		get_viewport().set_input_as_handled()
+		if _can_dismiss:
+			_dismiss()
 
 
 func force_complete_for_test() -> void:

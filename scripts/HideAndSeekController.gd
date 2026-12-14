@@ -776,8 +776,9 @@ func _load_cutscene_video_sources() -> void:
 func _process_cutscene_playing(dt: float) -> void:
 	_video_elapsed += dt
 
-	# Hold Space for 1.0s to skip (normal quick Space jump input ignored cleanly)
-	if Input.is_key_pressed(KEY_SPACE):
+	# Hold Space (or mobile Skip touch button) for 1.0s to skip (normal quick Space jump input ignored cleanly)
+	var gs_skip := _get_game_state()
+	if Input.is_key_pressed(KEY_SPACE) or (gs_skip != null and bool(gs_skip.get("touch_skip_held"))):
 		_skip_hold_time += dt
 		if _skip_hold_time >= SKIP_HOLD_DURATION:
 			_end_cutscene_video()

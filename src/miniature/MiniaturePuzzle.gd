@@ -1292,16 +1292,30 @@ func _update_dust(dt: float) -> void:
 	dust_puffs = keep
 
 
+func _get_touch_move_vec() -> Vector2:
+	var gs := get_node_or_null("/root/GameState")
+	if gs != null and gs.get("touch_move_vec") is Vector2:
+		return gs.get("touch_move_vec") as Vector2
+	return Vector2.ZERO
+
+
+func _is_touch_interact_held() -> bool:
+	var gs := get_node_or_null("/root/GameState")
+	return gs != null and bool(gs.get("touch_interact_held"))
+
+
 func _get_move_x() -> float:
 	var r := 1.0 if (Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)) else 0.0
 	var l := 1.0 if (Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)) else 0.0
-	return (r - l) * (-1.0 if mirrored_controls else 1.0)
+	var raw_x := clampf((r - l) + _get_touch_move_vec().x, -1.0, 1.0)
+	return raw_x * (-1.0 if mirrored_controls else 1.0)
 
 
 func _get_move_z_inverted() -> float:
 	var u := 1.0 if (Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)) else 0.0
 	var d := 1.0 if (Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)) else 0.0
-	return (u - d) * (1.0 if mirrored_controls else -1.0)
+	var raw_u := clampf((u - d) - _get_touch_move_vec().y, -1.0, 1.0)
+	return raw_u * (1.0 if mirrored_controls else -1.0)
 
 
 func _step_crate_slide(cx: float, cvx: float, dt: float, min_x: float, max_x: float, mu_s: float = 0.065, mu_k: float = 0.025) -> Vector2:
@@ -1616,7 +1630,7 @@ func _step_player_pour(dt: float) -> void:
 		return
 
 	var mv := _get_move_x()
-	var hold_action := Input.is_key_pressed(KEY_E) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var hold_action := Input.is_key_pressed(KEY_E) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or _is_touch_interact_held()
 	var sep: float = CRATE_HALF_W + PLAYER_HALF_W
 
 	if not crack2_plugged and on_ground and py < 0.45 and hold_action and absf(px - pour_crate2_x) <= sep + 0.4:
@@ -1814,7 +1828,7 @@ func _step_seesaw_player(dt: float, crate_count: int, max_x: float) -> void:
 		return
 
 	var mv := _get_move_x()
-	var holding_action: bool = Input.is_key_pressed(KEY_E) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	var holding_action: bool = Input.is_key_pressed(KEY_E) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or _is_touch_interact_held()
 	var sep: float = CRATE_HALF_W + PLAYER_HALF_W
 
 	if crate_count > 0 and not tipping_lost and on_ground and py < 0.45 and holding_action:

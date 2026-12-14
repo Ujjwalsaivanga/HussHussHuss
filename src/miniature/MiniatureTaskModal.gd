@@ -46,6 +46,7 @@ static func launch(parent: Node, target_stage: MiniaturePuzzle.Stage = Miniature
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	add_to_group("miniature_modal")
 	puzzle.standalone_hud = false
 	puzzle.manage_camera = true
 	puzzle.single_level_mode = single_level_mode

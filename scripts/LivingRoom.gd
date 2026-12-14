@@ -319,11 +319,12 @@ func _physics_process(delta: float) -> void:
 	if _cart == null or not is_instance_valid(_cart) or player == null:
 		return
 
+	var hold_e := Input.is_key_pressed(KEY_E) or (gs_ch != null and bool(gs_ch.get("touch_interact_held")))
 	if not _cart_grabbed and not on_cart and not _cart_jumping and not _cart_snapping \
-			and Input.is_key_pressed(KEY_E) \
+			and hold_e \
 			and player.global_position.distance_to(_cart.global_position) <= CART_INTERACT_RADIUS:
 		_start_cart_grab()
-	if _cart_grabbed and not Input.is_key_pressed(KEY_E):
+	if _cart_grabbed and not hold_e:
 		_release_cart()
 
 	player.movement_speed_scale = 1.0
@@ -585,7 +586,9 @@ func _update_cart_placement_flag() -> void:
 func _start_cart_jump(climb: bool) -> void:
 	if _cart == null or _cart_jumping or _cart_grabbed or player == null:
 		return
-	if climb and (Input.is_key_pressed(KEY_E) or player.global_position.distance_to(_cart.global_position) > CART_INTERACT_RADIUS):
+	var gs_j := _get_game_state()
+	var hold_e := Input.is_key_pressed(KEY_E) or (gs_j != null and bool(gs_j.get("touch_interact_held")))
+	if climb and (hold_e or player.global_position.distance_to(_cart.global_position) > CART_INTERACT_RADIUS):
 		return
 
 	_cart_jumping = true

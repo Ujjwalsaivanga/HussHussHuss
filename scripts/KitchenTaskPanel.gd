@@ -387,6 +387,21 @@ func _add_sink_content() -> void:
 		var target_rotation := float(_directions[i]) * PI * 0.5
 		widget.rotation = target_rotation
 
+		var gs_touch := get_node_or_null("/root/GameState")
+		if gs_touch != null and gs_touch.has_method("is_touch_controls_visible") and bool(gs_touch.call("is_touch_controls_visible")):
+			var turn_row := HBoxContainer.new()
+			turn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+			turn_row.add_theme_constant_override("separation", 6)
+			valve_column.add_child(turn_row)
+			for dir_step in [-1, 1]:
+				var tbtn := Button.new()
+				tbtn.text = "<" if dir_step < 0 else ">"
+				tbtn.custom_minimum_size = Vector2(26.0, 20.0)
+				tbtn.focus_mode = Control.FOCUS_NONE
+				tbtn.add_theme_font_size_override("font_size", 10)
+				tbtn.pressed.connect(_on_valve_turned.bind(dir_step, i))
+				turn_row.add_child(tbtn)
+
 	var hint := Label.new()
 	hint.name = "FridgeHint"
 	hint.text = "Check the note on the fridge."

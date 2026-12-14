@@ -15,6 +15,7 @@ var _settings_panel: PanelContainer
 var _mute_check: CheckBox
 var _speed_slider: HSlider
 var _speed_val_lbl: Label
+var _touch_mode_btn: Button
 var _fade_rect: ColorRect
 var _starting: bool = false
 
@@ -131,8 +132,8 @@ func _build_settings_panel() -> void:
 	_ui_layer.add_child(_settings_dimmer)
 
 	_settings_panel = PanelContainer.new()
-	_settings_panel.position = Vector2(165.0, 74.0)
-	_settings_panel.size = Vector2(310.0, 212.0)
+	_settings_panel.position = Vector2(165.0, 56.0)
+	_settings_panel.size = Vector2(310.0, 248.0)
 	_settings_panel.pivot_offset = _settings_panel.size * 0.5
 	_settings_panel.visible = false
 	var psb := StyleBoxFlat.new()
@@ -208,6 +209,24 @@ func _build_settings_panel() -> void:
 	_speed_slider.value_changed.connect(_on_speed_changed)
 	vbox.add_child(_speed_slider)
 
+	# 3. Touch controls mode (Auto / On / Off)
+	var touch_row := HBoxContainer.new()
+	vbox.add_child(touch_row)
+
+	var touch_lbl := Label.new()
+	touch_lbl.text = "Touch Controls"
+	touch_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	touch_lbl.add_theme_font_size_override("font_size", 12)
+	touch_lbl.add_theme_color_override("font_color", Color("#eee4d2"))
+	touch_row.add_child(touch_lbl)
+
+	_touch_mode_btn = Button.new()
+	_touch_mode_btn.custom_minimum_size = Vector2(108.0, 24.0)
+	_touch_mode_btn.focus_mode = Control.FOCUS_NONE
+	_touch_mode_btn.add_theme_font_size_override("font_size", 10)
+	_touch_mode_btn.pressed.connect(_on_touch_mode_pressed)
+	touch_row.add_child(_touch_mode_btn)
+
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_END
 	btn_row.add_theme_constant_override("separation", 8)
@@ -236,11 +255,25 @@ func _sync_settings_ui() -> void:
 	var gs := _get_game_state()
 	var muted := bool(gs.audio_muted) if gs != null else false
 	var spd := float(gs.player_speed_multiplier) if gs != null else 1.0
+	var tmode := String(gs.touch_controls_mode) if gs != null and gs.get("touch_controls_mode") != null else "auto"
 	if _mute_check != null:
 		_mute_check.set_pressed_no_signal(muted)
 	if _speed_slider != null:
 		_speed_slider.set_value_no_signal(spd)
 	_update_speed_label(spd)
+	_update_touch_mode_label(tmode)
+
+
+func _update_touch_mode_label(tmode: String) -> void:
+	if _touch_mode_btn == null:
+		return
+	match tmode:
+		"on":
+			_touch_mode_btn.text = "Always On"
+		"off":
+			_touch_mode_btn.text = "Off (PC)"
+		_:
+			_touch_mode_btn.text = "Auto (Phone)"
 
 
 func _update_speed_label(spd: float) -> void:
@@ -318,6 +351,16 @@ func _on_speed_changed(val: float) -> void:
 	_update_speed_label(val)
 
 
+func _on_touch_mode_pressed() -> void:
+	var gs := _get_game_state()
+	var cur := String(gs.get("touch_controls_mode")) if gs != null and gs.get("touch_controls_mode") != null else "auto"
+	var next := "on" if cur == "auto" else ("off" if cur == "on" else "auto")
+	if gs != null and gs.has_method("set_touch_controls_mode"):
+		gs.set_touch_controls_mode(next)
+	_update_touch_mode_label(next)
+	_play_ui_click()
+
+
 func _on_reset_settings() -> void:
 	var gs := _get_game_state()
 	if gs != null:
@@ -325,6 +368,8 @@ func _on_reset_settings() -> void:
 			gs.set_audio_muted(false)
 		if gs.has_method("set_player_speed_multiplier"):
 			gs.set_player_speed_multiplier(1.0)
+		if gs.has_method("set_touch_controls_mode"):
+			gs.set_touch_controls_mode("auto")
 	_sync_settings_ui()
 	_play_ui_click()
 

@@ -844,6 +844,14 @@ func _build_minimal_hud() -> void:
 	_dialogue_panel.position = Vector2(70.0, 266.0)
 	_dialogue_panel.size = Vector2(500.0, 68.0)
 	_dialogue_panel.visible = false
+	_dialogue_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_dialogue_panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_dialogue_panel.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed and (ev as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+			_dialogue_panel.visible = false
+			_play_sfx("ui", "interact")
+			_dialogue_panel.accept_event()
+	)
 	var dlg_style := StyleBoxFlat.new()
 	dlg_style.bg_color = Color(0.08, 0.06, 0.11, 0.92)
 	dlg_style.border_color = Color(0.68, 0.52, 0.38, 1.0)
@@ -1872,7 +1880,8 @@ func _get_nearby_exit() -> Dictionary:
 		var area: Area2D = entry["area"]
 		var data: Dictionary = entry["data"]
 		var radius := float(data.get("radius", 36.0))
-		if area.overlaps_body(player) or player.global_position.distance_to(area.global_position) <= radius:
+		var dist := player.global_position.distance_to(area.global_position)
+		if dist <= radius + 14.0 and (area.overlaps_body(player) or dist <= radius):
 			return data
 	return {}
 

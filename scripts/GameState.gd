@@ -68,6 +68,13 @@ var chase_fail_count: int = 0
 var reduce_shake_and_flicker: bool = false
 var audio_muted: bool = false
 var player_speed_multiplier: float = 1.0
+const MobileTouchHUDScript := preload("res://scripts/MobileTouchHUD.gd")
+
+var touch_controls_mode: String = "auto" # "auto" | "on" | "off"
+var touch_move_vec: Vector2 = Vector2.ZERO
+var touch_interact_held: bool = false
+var touch_skip_held: bool = false
+var _touch_hud: CanvasLayer = null
 var hide_seek_started: bool = false
 var hide_seek_active: bool = false
 var hide_seek_phase: int = 0
@@ -151,6 +158,9 @@ const CHASE_SETTINGS_PATH := "user://chase_settings.cfg"
 func _ready() -> void:
 	load_chase_settings()
 	apply_audio_mute()
+	if _touch_hud == null:
+		_touch_hud = MobileTouchHUDScript.new()
+		add_child(_touch_hud)
 
 
 func load_chase_settings() -> void:
@@ -159,6 +169,8 @@ func load_chase_settings() -> void:
 		reduce_shake_and_flicker = bool(cfg.get_value("safety", "reduce_shake_and_flicker", false))
 		audio_muted = bool(cfg.get_value("settings", "audio_muted", false))
 		player_speed_multiplier = clampf(float(cfg.get_value("settings", "player_speed_multiplier", 1.0)), 0.6, 1.8)
+		var tm := String(cfg.get_value("settings", "touch_controls_mode", "auto"))
+		touch_controls_mode = tm if tm in ["auto", "on", "off"] else "auto"
 
 
 func _save_settings() -> void:
@@ -167,7 +179,31 @@ func _save_settings() -> void:
 	cfg.set_value("safety", "reduce_shake_and_flicker", reduce_shake_and_flicker)
 	cfg.set_value("settings", "audio_muted", audio_muted)
 	cfg.set_value("settings", "player_speed_multiplier", player_speed_multiplier)
+	cfg.set_value("settings", "touch_controls_mode", touch_controls_mode)
 	cfg.save(CHASE_SETTINGS_PATH)
+
+
+func set_touch_controls_mode(mode: String) -> void:
+	touch_controls_mode = mode if mode in ["auto", "on", "off"] else "auto"
+	if not is_touch_controls_visible():
+		reset_touch_inputs()
+	_save_settings()
+
+
+func is_touch_controls_visible() -> bool:
+	if touch_controls_mode == "on":
+		return true
+	if touch_controls_mode == "off":
+		return false
+	return DisplayServer.is_touchscreen_available()
+
+
+func reset_touch_inputs() -> void:
+	touch_move_vec = Vector2.ZERO
+	touch_interact_held = false
+	touch_skip_held = false
+	if _touch_hud != null and is_instance_valid(_touch_hud):
+		_touch_hud.clear_active_touches()
 
 
 func set_reduce_shake_and_flicker(enabled: bool) -> void:
@@ -236,6 +272,7 @@ func reset_all_for_replay() -> void:
 	hide_seek_elapsed = 0.0
 	hide_seek_nudged = false
 	hide_seek_triggered_events.clear()
+	reset_touch_inputs()
 	inventory.clear()
 	held_item = ""
 	objective_text = "Find a way to light up the dark attic."
@@ -248,6 +285,7 @@ func change_room(room_id: String, entry_tag: String = "") -> void:
 	var scene_path: String = ROOM_SCENES.get(room_id, "")
 	if scene_path.is_empty():
 		return
+	reset_touch_inputs()
 	current_room = room_id
 	spawn_tag = entry_tag
 	get_tree().change_scene_to_file(scene_path)

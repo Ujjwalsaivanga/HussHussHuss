@@ -180,6 +180,12 @@ func _input(event: InputEvent) -> void:
 		elif kc == KEY_SPACE or kc == KEY_ESCAPE or kc == KEY_ENTER or kc == KEY_KP_ENTER:
 			_enter_end_pause()
 			get_viewport().set_input_as_handled()
+	elif event is InputEventMouseButton and event.pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		if _paused_at_end:
+			_finish_video()
+		else:
+			_enter_end_pause()
+		get_viewport().set_input_as_handled()
 
 
 func _finish_video() -> void:

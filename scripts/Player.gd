@@ -499,7 +499,12 @@ func _read_move_input() -> Vector2:
 		v.y -= 1.0
 	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
 		v.y += 1.0
-	return v
+	var gs := get_node_or_null("/root/GameState")
+	if gs != null and gs.get("touch_move_vec") is Vector2:
+		var tv := gs.get("touch_move_vec") as Vector2
+		if tv.length_squared() > 0.001:
+			v += tv
+	return v.limit_length(1.0)
 
 
 func _setup_girl_sprite() -> void:
