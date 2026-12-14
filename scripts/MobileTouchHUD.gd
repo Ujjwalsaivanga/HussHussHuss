@@ -36,6 +36,7 @@ var _hop_id: int = -999
 var _restart_id: int = -999
 var _bag_id: int = -999
 var _pause_id: int = -999
+var _touch0_captured: bool = false
 
 
 func _ready() -> void:
@@ -48,6 +49,7 @@ func _ready() -> void:
 	_draw_ctrl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_draw_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_draw_ctrl.draw.connect(_on_draw)
+	_draw_ctrl.gui_input.connect(_on_draw_ctrl_gui_input)
 	add_child(_draw_ctrl)
 	visible = false
 
@@ -59,6 +61,8 @@ func _process(_delta: float) -> void:
 		_mode = next_mode
 		_chase_on = next_chase
 		visible = (_mode != "none")
+		if _draw_ctrl != null:
+			_draw_ctrl.mouse_filter = Control.MOUSE_FILTER_PASS if _mode != "none" else Control.MOUSE_FILTER_IGNORE
 		if _mode == "none":
 			clear_active_touches()
 		if _draw_ctrl != null:
@@ -125,6 +129,7 @@ func clear_active_touches() -> void:
 	_restart_id = -999
 	_bag_id = -999
 	_pause_id = -999
+	_touch0_captured = false
 	var gs := get_parent()
 	if gs != null:
 		gs.set("touch_move_vec", Vector2.ZERO)
@@ -151,8 +156,12 @@ func _input(event: InputEvent) -> void:
 		var p := _screen_to_viewport(st.position)
 		if st.pressed:
 			if _try_press_pointer(st.index, p):
+				if st.index == 0:
+					_touch0_captured = true
 				_consume_input()
 		else:
+			if st.index == 0:
+				_touch0_captured = false
 			if _try_release_pointer(st.index):
 				_consume_input()
 		return
@@ -164,26 +173,29 @@ func _input(event: InputEvent) -> void:
 			_consume_input()
 		return
 
-	# Allow testing with real mouse when Touch Controls = Always On; ignore emulated touch-mouse events
-	if event.device == -1:
+
+func _on_draw_ctrl_gui_input(event: InputEvent) -> void:
+	if _mode == "none" or _draw_ctrl == null:
+		return
+	if event.device == -1 and _touch0_captured:
 		return
 
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index != MOUSE_BUTTON_LEFT:
 			return
-		var p := _screen_to_viewport(mb.position)
+		var p := mb.position
 		if mb.pressed:
 			if _try_press_pointer(MOUSE_PTR_ID, p):
-				_consume_input()
+				_draw_ctrl.accept_event()
 		else:
 			if _try_release_pointer(MOUSE_PTR_ID):
-				_consume_input()
+				_draw_ctrl.accept_event()
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
 		if _stick_id == MOUSE_PTR_ID:
-			_update_stick(_screen_to_viewport(mm.position))
-			_consume_input()
+			_update_stick(mm.position)
+			_draw_ctrl.accept_event()
 
 
 func _consume_input() -> void:

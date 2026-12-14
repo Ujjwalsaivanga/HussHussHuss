@@ -98,7 +98,6 @@ func _ready() -> void:
 
 	_setup_room_common()
 	_setup_wall_holder()
-	_spawn_world_broom()
 	_setup_dust_or_chit()
 	_setup_sweep_panel()
 
@@ -375,15 +374,9 @@ func _get_room_interactable() -> Dictionary:
 				return {"type": "place_torch_ring", "label": "E - Place Torch in Ring"}
 			return {"type": "inspect_torch_ring", "label": "E - Inspect Torch Ring"}
 
-	if _world_broom != null and is_instance_valid(_world_broom) and not _picking_broom:
-		if player.global_position.distance_to(_world_broom.global_position) <= 44.0:
-			return {"type": "pickup_broom", "label": "E - Pick up Broom"}
-
 	if _dust_heap != null and is_instance_valid(_dust_heap):
 		if player.global_position.distance_to(_dust_heap.global_position) <= 52.0:
-			if gs != null and String(gs.held_item) == "clean_broom":
-				return {"type": "sweep_dust", "label": "E - Sweep Dust Pile"}
-			return {"type": "sweep_dust", "label": "E - Inspect Dust Pile"}
+			return {"type": "sweep_dust", "label": "E - Clear Dust Pile"}
 
 	if _chit_pickup != null and is_instance_valid(_chit_pickup) and not _picking_chit:
 		if player.global_position.distance_to(_chit_pickup.global_position) <= 46.0:
@@ -467,7 +460,7 @@ func _place_torch_in_ring() -> void:
 
 	gs.remove_item("torch_lit")
 	gs.torch_placed_in_holder = true
-	gs.set_objective("Find the broom and sweep the attic dust.")
+	gs.set_objective("Swipe away the attic dust.")
 	gs.say("Girl", "There! Now I can finally see the whole attic.")
 
 	_apply_attic_lighting_state(false)
@@ -512,14 +505,10 @@ func _interact_dust_heap() -> void:
 	var gs := _get_game_state()
 	if gs == null:
 		return
-	if String(gs.held_item) == "clean_broom":
-		if _sweep_panel != null:
-			_pending_sweep_complete = false
-			set_modal_open(true)
-			_sweep_panel.open_panel()
-	else:
-		_play_sfx("ui", "interact")
-		gs.say("Girl", "Too much dust to push by hand.")
+	if _sweep_panel != null:
+		_pending_sweep_complete = false
+		set_modal_open(true)
+		_sweep_panel.open_panel()
 
 
 func _on_sweep_task_completed() -> void:
@@ -562,7 +551,8 @@ func _pickup_glowing_chit() -> void:
 	var gs := _get_game_state()
 	if gs != null:
 		gs.chit_collected = true
-		gs.replace_item("clean_broom", "chit_riddle")
+		if not gs.has_item("chit_riddle"):
+			gs.add_item("chit_riddle")
 		gs.set_held_item("chit_riddle")
 		gs.set_objective("Solve the riddle in the bedroom.")
 		gs.say("Chit Riddle", String(gs.get("RIDDLE_TEXT")))

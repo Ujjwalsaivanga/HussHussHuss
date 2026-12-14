@@ -136,21 +136,7 @@ func _init() -> void:
 	attic.player.set("_footstep_timer", 0.0)
 	attic.player.call("_physics_process", 0.016)
 
-	# 4b. Test DustHeap without broom -> "Too much dust to push by hand."
-	attic.player.global_position = attic.room_world.to_global(Vector2(246.0, 224.0))
-	attic.call("_interact_dust_heap")
-	await process_frame
-	if not ("Too much dust to push by hand." in attic._dialogue_label.text):
-		errors.append("Expected 'Too much dust to push by hand.' without broom, got: " + attic._dialogue_label.text)
-
-	# 4c. Pick up clean broom
-	attic.player.global_position = attic.room_world.to_global(Vector2(566.0, 220.0))
-	attic.call("_pickup_world_broom")
-	await create_timer(0.5).timeout
-	if String(gs.get("held_item")) != "clean_broom":
-		errors.append("clean_broom not held after pickup")
-
-	# 4d. Open DustSweepPanel while flipped -> verify unmirrored, selective brush erase, 85% reveal, glowing chit + riddle
+	# 4b. Open DustSweepPanel directly via touch/interact without broom -> verify unmirrored, selective brush erase, 85% reveal, glowing chit + riddle
 	attic.player.global_position = attic.room_world.to_global(Vector2(246.0, 224.0))
 	attic.call("_interact_dust_heap")
 	await create_timer(0.45).timeout

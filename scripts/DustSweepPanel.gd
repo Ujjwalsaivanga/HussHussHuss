@@ -117,6 +117,7 @@ func _setup_styles() -> void:
 	broom_sprite.texture = _broom_texs[0]
 	broom_sprite.scale = Vector2(1.5, 1.5)
 	broom_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	broom_sprite.visible = false
 
 
 func _setup_mask_shader() -> void:
@@ -190,10 +191,8 @@ func open_panel() -> void:
 	close_btn.disabled = false
 	_pointer_pos = Vector2(68.0, 152.0)
 	_prev_pointer_pos = _pointer_pos
-	broom_sprite.position = _pointer_pos
-	broom_sprite.rotation = 0.0
-	broom_sprite.texture = _broom_texs[0]
-	hint_label.text = "Drag broom to sweep the dust (0%)"
+	broom_sprite.visible = false
+	hint_label.text = "Touch / drag to clear the dust (0%)"
 
 	var sa := get_node_or_null("/root/StoryAudio")
 	if sa != null and sa.has_method("on_task_open"):
@@ -315,7 +314,7 @@ func _erase_segment(p0: Vector2, p1: Vector2) -> void:
 		if ratio >= CLEAR_THRESHOLD:
 			_trigger_reveal()
 		else:
-			hint_label.text = "Drag broom to sweep the dust (%d%%)" % pct
+			hint_label.text = "Touch / drag to clear the dust (%d%%)" % pct
 
 
 func _erase_circle_at(play_pt: Vector2) -> bool:
@@ -400,18 +399,12 @@ func _process(delta: float) -> void:
 	_sweep_anim_t += dt
 
 	if _dragging and _phase == Phase.ACTIVE:
-		var idx := 1 if sin(_sweep_anim_t * 16.0) > 0.0 else 2
-		broom_sprite.texture = _broom_texs[idx]
-		broom_sprite.rotation = clampf(_drag_dir.x * 0.25, -0.28, 0.28)
 		_sweep_sfx_timer -= dt
 		if _sweep_sfx_timer <= 0.0:
 			_sweep_sfx_timer = 0.22
 			_play_optional_sfx("world", "broom_sweep")
-	else:
-		broom_sprite.texture = _broom_texs[0]
-		broom_sprite.rotation = lerpf(broom_sprite.rotation, 0.0, minf(1.0, dt * 12.0))
 
-	broom_sprite.position = _pointer_pos + Vector2(6.0, -14.0)
+	broom_sprite.visible = false
 
 	if _phase == Phase.REVEALING:
 		_reveal_t += dt
