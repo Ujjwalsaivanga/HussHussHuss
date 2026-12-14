@@ -139,6 +139,10 @@ func clear_active_touches() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		var gs_touch := get_parent()
+		if gs_touch != null and gs_touch.get("touch_input_detected") != true:
+			gs_touch.set("touch_input_detected", true)
 	if _mode == "none":
 		return
 
@@ -189,10 +193,8 @@ func _consume_input() -> void:
 
 
 func _screen_to_viewport(pos: Vector2) -> Vector2:
-	var vp := get_viewport()
-	if vp == null:
-		return pos
-	return vp.get_final_transform().affine_inverse() * pos
+	# InputEvent.position is already mapped into 640x360 viewport coordinates under stretch/mode="viewport".
+	return pos
 
 
 func _try_press_pointer(pid: int, p: Vector2) -> bool:

@@ -71,6 +71,7 @@ var player_speed_multiplier: float = 1.0
 const MobileTouchHUDScript := preload("res://scripts/MobileTouchHUD.gd")
 
 var touch_controls_mode: String = "auto" # "auto" | "on" | "off"
+var touch_input_detected: bool = false
 var touch_move_vec: Vector2 = Vector2.ZERO
 var touch_interact_held: bool = false
 var touch_skip_held: bool = false
@@ -195,7 +196,7 @@ func is_touch_controls_visible() -> bool:
 		return true
 	if touch_controls_mode == "off":
 		return false
-	return DisplayServer.is_touchscreen_available()
+	return DisplayServer.is_touchscreen_available() or touch_input_detected
 
 
 func reset_touch_inputs() -> void:
